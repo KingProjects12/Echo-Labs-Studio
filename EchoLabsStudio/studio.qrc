@@ -1,0 +1,7 @@
+<RCC><qresource prefix="/">
+<file>assets/DejaVuSansMono.ttf</file>
+<file>assets/DejaVuSansMono-Bold.ttf</file>
+<file>assets/studio.png</file>
+<file>app/Main.qml</file>
+<file>render/blood.hlsl</file>
+</qresource></RCC>

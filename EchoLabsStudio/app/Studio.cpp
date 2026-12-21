@@ -1,0 +1,447 @@
+#include "app/Studio.h"
+#include "core/Releases.h"
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QCoreApplication>
+#include <QStandardPaths>
+#include <QSettings>
+#include <QMediaDevices>
+#include <QAudioDevice>
+#include <QFileInfo>
+#include <QDir>
+#include <QDesktopServices>
+#include <QJsonDocument>
+#include <algorithm>
+using namespace cls;
+Studio::Studio(QObject *parent):QObject(parent) {
+    auto base=QStandardPaths::writableLocation(QStandardPaths::MoviesLocation);
+    if(base.isEmpty())base=QDir::homePath();
+    folder=QSettings().value("exportFolder",base+"/Code Lyrics Studio").toString();
+    p.style=Style::from(QSettings().value("style").toMap()).forNewTrack();
+    previewVolume=qBound(0,QSettings().value("previewVolume",100).toInt(),100);
+    timer.setInterval(12);timer.setTimerType(Qt::PreciseTimer);
+    connect(&timer,&QTimer::timeout,this,&Studio::pulse);announce();
+}
+Studio::~Studio(){
+    stopAudio();job.cancel();if(worker.joinable())worker.join();
+    QSettings().setValue("style",p.style.settings());
+    QSettings().setValue("previewVolume",previewVolume);
+}
+QString Studio::local(QString value)const {
+    if(value.startsWith("file:",Qt::CaseInsensitive))return QUrl(value).toLocalFile();
+    if(value.contains("://"))return {};
+    return QDir::fromNativeSeparators(value);
+}
+void Studio::problem(const QString &text){Q_EMIT message(text,true);}
+void Studio::announce(bool dirty){
+    changedSinceSave|=dirty;
+    QVariantList lines,levels;
+    for(auto &l:p.lines){
+        QVariantList words;bool approximate=false;
+        for(auto &w:l.words){
+            words.append(QVariantMap{{"text",w.text},{"begin",w.begin},{"end",w.end},{"estimated",w.estimated},{"probability",w.probability}});
+            approximate|=w.estimated;
+        }
+        lines.append(QVariantMap{{"text",l.text},{"begin",l.begin},{"end",l.end},{"when",stamp(l.begin)},
+            {"locked",l.locked},{"approx",approximate},{"review",l.review},{"source",l.source},{"words",words}});
+    }
+    if(p.audio)for(int i=0;i<180;++i)levels.append(p.audio->at(p.clip.start+p.clip.length*(i+.5)/180).energy);
+    view={{"loaded",bool(p.audio)},{"file",QFileInfo(p.path).fileName()},{"projectFile",projectFile},
+        {"folder",QDir::toNativeSeparators(folder)},{"title",p.title},{"artist",p.artist},
+        {"start",p.clip.start},{"duration",p.clip.length},{"end",p.clip.end()},{"total",p.duration()},
+        {"automatic",p.clip.automatic},{"lines",lines},{"style",p.style.settings()},{"outputGainDb",p.outputGainDb},{"points",levels},
+        {"language",p.language},{"detected",p.detected},{"visual",p.visualizer},{"model",modelName(p.language)},
+        {"dirty",changedSinceSave},{"hasText",p.hasText()},{"recovered",p.audio&&p.audio->recovered}};
+    Q_EMIT changed();
+}
+void Studio::launch(QString name,Task task){
+    if(inTask)return;
+    pause(); if(worker.joinable())worker.join();
+    inTask=true;percent=0;stage=name;
+    job=Job{};
+    job.progress=[this](QString label,int n){
+        QMetaObject::invokeMethod(this,[this,label,n]{
+            if(job.flag->load())return;
+            percent=n;stage=label;Q_EMIT taskChanged();
+        },Qt::QueuedConnection);
+    };
+    Q_EMIT taskChanged();
+    worker=std::jthread([this,work=std::move(task),active=job]{
+        Done finish;
+        try{
+            finish=work(active);
+        }catch(const Cancelled &){
+            finish=[this]{Q_EMIT message("Отменено. Предыдущие файлы сохранены.",false);};
+        }catch(const std::exception &ex){
+            QString reason=QString::fromUtf8(ex.what());
+            finish=[this,reason]{problem(reason);};
+        }catch(...){
+            finish=[this]{problem("Ошибка обработки. Попробуйте выбрать другой фрагмент.");};
+        }
+        QMetaObject::invokeMethod(this,[this,finish=std::move(finish)]{
+            inTask=false;percent=0;stage.clear();Q_EMIT taskChanged();
+            if(finish)finish();
+        },Qt::QueuedConnection);
+    });
+}
+void Studio::cancel(){
+    if(inTask){job.cancel();stage="Отменяю…";Q_EMIT taskChanged();}
+}
+void Studio::opened(Project next,QString file){
+    stopAudio();at=0;soundInfo("Системный аудиовыход");p=std::move(next);projectFile=file;changedSinceSave=false;
+    lastOutput.clear();needsProject.clear();
+    Q_EMIT outputChanged();announce();Q_EMIT tick();Q_EMIT loaded();
+    QStringList notes;
+    if(p.audio->recovered)notes<<"Пропущен повреждённый пакет. Проверьте звучание фрагмента.";
+    if(p.duration()<20000)notes<<"Доступная длина трека "+stamp(p.duration())+".";
+    if(!notes.isEmpty())Q_EMIT message(notes.join(" "),false);
+}
+void Studio::openLocal(QString url,QString replacement){
+    auto file=local(url);auto other=local(replacement);
+    if(file.isEmpty()||file.startsWith("//")){problem("Выберите файл с этого компьютера.");return;}
+    auto style=p.style;
+    launch("Открываю файл",[this,file,other,style](const Job &j)->Done{
+        if(file.endsWith(".clsproj",Qt::CaseInsensitive)){
+            auto d=readProject(file);
+            auto source=other.isEmpty()?d.source:other;
+            if(!QFileInfo(source).isFile()||digest(source,j)!=d.hash)
+                return [this,file,source]{needsProject=file;Q_EMIT needAudio(QFileInfo(source).fileName());};
+            auto next=restore(d,decode(source,j));j.check();
+            return [this,file,next,other]{opened(next,file);if(!other.isEmpty())announce(true);};
+        }
+        auto next=fromAudio(decode(file,j),style);j.check();
+        return [this,next]{opened(next,{});};
+    });
+}
+void Studio::relink(QString url){if(!needsProject.isEmpty())openLocal(needsProject,url);}
+bool Studio::save(QString url){
+    if(inTask||!p.audio)return false;
+    auto filename=url.isEmpty()?projectFile:local(url);
+    if(filename.isEmpty())return false;
+    if(!filename.endsWith(".clsproj",Qt::CaseInsensitive))filename+=".clsproj";
+    try{
+        saveProject(p,filename);projectFile=filename;changedSinceSave=false;
+        announce();Q_EMIT message("Проект сохранён",false);return true;
+    }catch(const Error &e){problem(QString::fromUtf8(e.what()));return false;}
+}
+void Studio::setFolder(QString url){
+    auto dest=local(url);
+    if(dest.isEmpty()||dest.startsWith("//")||!QFileInfo(dest).isDir()){problem("Выберите локальную папку.");return;}
+    folder=dest;QSettings().setValue("exportFolder",folder);announce();
+}
+void Studio::setTag(QString name,QString artist){
+    if(!p.audio||inTask)return;
+    name=name.simplified().left(256);artist=artist.simplified().left(256);
+    if(name.isEmpty())name=QFileInfo(p.path).completeBaseName();
+    if(p.title==name&&p.artist==artist)return;
+    p.title=name;p.artist=artist;announce(true);
+}
+void Studio::setLanguage(QString code){
+    if(inTask||code==p.language)return;
+    p.language=code;announce(bool(p.audio));
+}
+bool Studio::setClip(QString start,QString duration,bool automatic) {
+    if(!p.audio||inTask)return false;
+    int s=toMs(start),len=toMs(duration);
+    if(s<0||s>p.duration()-50||len<50){problem("Проверьте границы. Введите секунды или ММ:СС.мс, длительность от 0,05 с.");return false;}
+    pause();p.clip.set(s,len,p.duration(),automatic);at=0;
+    if(len>p.clip.length)Q_EMIT message("Доступно "+stamp(p.clip.length)+". Использую остаток трека.",false);
+    announce(true);Q_EMIT tick();return true;
+}
+bool Studio::setLook(QString key,QString id){
+    if(inTask||!Style::accepts(key,id))return false;
+    auto values=p.style.settings();
+    if(values.value(key).toString()!=id){
+        values[key]=id;p.style=Style::from(values);announce(bool(p.audio));
+    }
+    return true;
+}
+void Studio::style(QString key,int v){
+    auto values=p.style.settings();
+    if(inTask||key=="palette"||key=="template"||!values.contains(key)||values[key].toInt()==v)return;
+    values[key]=v;p.style=Style::from(values);announce(bool(p.audio));
+}
+void Studio::resetStyle(){if(!inTask){p.style=Style{};announce(bool(p.audio));}}
+void Studio::visual(bool value){
+    if(!inTask&&value!=p.visualizer){p.visualizer=value;announce(bool(p.audio));}
+}
+bool Studio::updateLines(Lines lines,bool keepMode){
+    if(inTask||!p.audio)return false;
+    try{
+        validate(lines,p.duration());p.lines=std::move(lines);
+        if(!keepMode)p.visualizer=false;
+        announce(true);return true;
+    }catch(const Error &e){problem(QString::fromUtf8(e.what()));return false;}
+}
+bool Studio::importFile(QString path,bool relative,bool replaceLocked){
+    if(!p.audio||inTask)return false;
+    try{
+        auto incoming=readSubs(local(path),relative?p.clip.start:0,p.duration(),relative?p.clip.end():p.duration());
+        auto merged=combine(p.lines,incoming,p.duration(),replaceLocked);
+        bool snap=p.clip.automatic&&!relative&&!merged.isEmpty()&&!p.hasText();
+        if(snap)p.clip.set(qMax(0,merged.first().begin-500),p.clip.length,p.duration(),false);
+        else p.clip.automatic=false;
+        if(!updateLines(merged))return false;
+        pause();at=0;Q_EMIT tick();
+        Q_EMIT message("Субтитры импортированы. Знак ≈ означает приблизительное время слов.",false);
+        return true;
+    }catch(const Error &e){problem(QString::fromUtf8(e.what()));return false;}
+}
+bool Studio::paste(QString text,bool replaceLocked){
+    if(!p.audio||inTask)return false;
+    try{
+        bool aligned=false;auto added=matchText(text,p,aligned);
+        auto merged=combine(p.lines,added,p.duration(),replaceLocked);
+        p.clip.automatic=false;
+        if(!updateLines(merged))return false;
+        Q_EMIT message(aligned?"Текст сопоставлен с ранее найденными словами.":"Мало совпадений. Во время просмотра нажмите кнопку метки у строки, чтобы указать начало.",false);
+        return true;
+    }catch(const Error &e){problem(QString::fromUtf8(e.what()));return false;}
+}
+bool Studio::edit(int row,QString start,QString end,QString text){
+    if(!p.audio||inTask||row>=p.lines.size())return false;
+    try{
+        int a=toMs(start),b=toMs(end);auto list=p.lines;
+        if(row<0){
+            list.append(estimated(text,a,b,"manual",true));
+            std::sort(list.begin(),list.end(),[](auto &a,auto &b){return a.begin<b.begin;});
+        }else list[row]=editLine(list[row],text,a,b);
+        return updateLines(list);
+    }catch(const Error &e){problem(QString::fromUtf8(e.what()));return false;}
+}
+bool Studio::word(int row,int index,QString start,QString end,QString text){
+    if(row<0||row>=p.lines.size()||index<0||index>=p.lines[row].words.size())return false;
+    auto list=p.lines;auto &l=list[row];
+    auto parts=tokens(text);if(parts.size()!=1){problem("Введите одно слово. Для изменения числа слов отредактируйте всю строку.");return false;}
+    auto &w=l.words[index];w={parts[0],toMs(start),toMs(end),1.,false};
+    QStringList values;for(auto &part:l.words)values<<part.text;
+    l.text=values.join(" ");l.locked=true;l.source="manual";l.review=false;
+    return updateLines(list);
+}
+void Studio::anchor(int row){
+    if(row<0||row>=p.lines.size())return;
+    auto list=p.lines;int now=at+p.clip.start;
+    try{
+        auto &l=list[row];
+        if(row>0&&list[row-1].end>now){
+            auto &prev=list[row-1];
+            prev=editLine(prev,prev.text,prev.begin,now);
+        }
+        int next=row+1<list.size()?list[row+1].begin:p.clip.end();
+        if(now>=next)throw Error("Позиция позже следующей строки. Сначала измените её начало.");
+        l=editLine(l,l.text,now,qMin(next,qMax(l.end,now+250)));
+        updateLines(list);
+    }catch(const Error &e){problem(QString::fromUtf8(e.what()));}
+}
+void Studio::remove(int row){
+    if(row>=0&&row<p.lines.size()){auto copy=p.lines;copy.removeAt(row);updateLines(copy);}
+}
+void Studio::lock(int row){
+    if(!inTask&&row>=0&&row<p.lines.size()){p.lines[row].locked=!p.lines[row].locked;announce(true);}
+}
+void Studio::beginRecognition(bool autoExport,bool fresh){
+    if(!p.audio||inTask)return;
+    if(!QFileInfo(modelPath(p.language)).isFile()){Q_EMIT noVoice("Модель не найдена. Установите Whisper, вставьте текст или выберите режим без слов.");return;}
+    launch("Анализирую вокал",[this,project=p,autoExport,fresh](const Job &j)->Done{
+        auto speech=recognize(project,j,fresh);j.check();
+        return [this,speech,autoExport]{
+            if(speech.rows.isEmpty()){
+                Q_EMIT noVoice("Не удалось уверенно распознать вокал. Можно задать отрывок вручную, выбрать язык, вставить текст или создать визуализатор.");return;
+            }
+            auto lines=mergeSpeech(p.lines,speech.rows,speech.start,qMin(p.duration(),speech.start+p.clip.length),p.duration());
+            if(p.clip.automatic)p.clip.set(speech.start,p.clip.length,p.duration(),true);
+            p.detected=speech.language;p.lines=lines;p.visualizer=false;at=0;
+            announce(true);Q_EMIT tick();Q_EMIT recognized();
+            if(autoExport)beginExport();
+            else Q_EMIT message("Текст готов. Проверьте строки со значком ! и приблизительные метки ≈.",false);
+        };
+    });
+}
+void Studio::beginExport(){
+    if(!p.audio||inTask)return;
+    if(!p.visualizer&&!p.hasText()){
+        Q_EMIT noVoice("В этом фрагменте нет текста. Проверьте метки и границы или выберите режим без слов.");return;
+    }
+    launch("Готовлю кадры",[this,project=p,dir=folder](const Job &j)->Done{
+        auto movie=exportClip(project,dir,j);
+        return [this,movie]{
+            lastOutput=movie.path;Q_EMIT outputChanged();
+            auto info=QString("%1 кадров  ·  %2 с  ·  %3  ·  %4").arg(movie.frames).arg(movie.videoSeconds,0,'f',2).arg(movie.encoder,movie.renderer);
+            Q_EMIT finished(info);
+        };
+    });
+}
+void Studio::create(){
+    if(!p.audio||inTask)return;
+    if(p.lines.isEmpty()&&!p.visualizer)beginRecognition(true,false);
+    else beginExport();
+}
+void Studio::transcribe(){beginRecognition(false,true);}
+void Studio::install(QString url){
+    launch("Устанавливаю модель",[this,file=local(url)](const Job &j)->Done{
+        auto name=installModel(file,j);
+        return [this,name]{announce();Q_EMIT message("Модель проверена и установлена. "+name,false);};
+    });
+}
+bool Studio::updatesEnabled()const {return ReleaseSource::compiled().enabled();}
+void Studio::checkUpdates(){
+    const auto source=ReleaseSource::compiled();
+    if(!source.enabled()||checking||inTask)return;
+    updateArchive.clear();checking=true;Q_EMIT updatesChanged();
+    // No manager, timer or network request exists before a user's click.
+    auto network=new QNetworkAccessManager(this);
+    QNetworkRequest request(source.latest());
+    request.setTransferTimeout(12000);
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
+    request.setAttribute(QNetworkRequest::CookieLoadControlAttribute,QNetworkRequest::Manual);
+    request.setAttribute(QNetworkRequest::CookieSaveControlAttribute,QNetworkRequest::Manual);
+    request.setRawHeader("Accept","application/vnd.github+json");
+    request.setRawHeader("User-Agent","EchoLabsStudio/"+QCoreApplication::applicationVersion().toLatin1());
+    auto reply=network->get(request);
+    reply->setReadBufferSize(releaseBodyLimit+1);
+    connect(reply,&QNetworkReply::readyRead,this,[reply]{
+        if(reply->bytesAvailable()>releaseBodyLimit)reply->abort();
+    });
+    connect(reply,&QNetworkReply::finished,this,[this,source,reply,network]{
+        checking=false;Q_EMIT updatesChanged();network->deleteLater();
+        if(reply->error()!=QNetworkReply::NoError||reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()!=200){
+            problem("Не удалось получить сведения о выпуске. Проверьте подключение и повторите вручную.");return;
+        }
+        const auto result=parseRelease(source,QCoreApplication::applicationVersion(),reply->readAll());
+        if(result.status==ReleaseInfo::Available){
+            updateArchive=result.archive;Q_EMIT updateAvailable(result.version);
+        }else if(result.status==ReleaseInfo::Current){
+            Q_EMIT message("Установлена актуальная версия.",false);
+        }else problem("У выпуска нет подходящего архива Windows x64. Повторите проверку позднее.");
+    });
+}
+void Studio::openUpdate(){
+    if(!updatesEnabled()||updateArchive.isEmpty())return;
+    if(!QDesktopServices::openUrl(updateArchive))problem("Не удалось открыть ссылку в браузере.");
+}
+void Studio::clearCache(){
+    if(inTask)return;
+    try{cls::clearCache();Q_EMIT message("Кэш распознавания очищен.",false);}
+    catch(const Error &e){problem(QString::fromUtf8(e.what()));}
+}
+void Studio::showOutput(bool play){
+    if(!QFileInfo::exists(lastOutput)||!QDesktopServices::openUrl(QUrl::fromLocalFile(play?lastOutput:QFileInfo(lastOutput).absolutePath())))
+        problem("Не удалось открыть видео. Проверьте путь и проигрыватель.");
+}
+void Studio::copyOutput(QString url){
+    auto dest=local(url);
+    if(dest.isEmpty()||dest.startsWith("//"))return;
+    if(!dest.endsWith(".mp4",Qt::CaseInsensitive))dest+=".mp4";
+    auto info=QFileInfo(dest);
+    try{
+        if(info.exists())dest=uniquePath(info.absolutePath(),info.completeBaseName(),"mp4");
+        if(!QFile::copy(lastOutput,dest))throw Error("Копирование не удалось. Проверьте права и свободное место.");
+        Q_EMIT message("Копия сохранена в "+QDir::toNativeSeparators(dest),false);
+    }catch(const Error &e){problem(QString::fromUtf8(e.what()));}
+}
+void Studio::setOutputGain(int value){
+    if(inTask)return;
+    int db=qBound(-18,value,0);
+    if(db==p.outputGainDb)return;
+    p.outputGainDb=db;announce(bool(p.audio));
+}
+void Studio::setPreviewVolume(int value){
+    int vol=qBound(0,value,100);
+    if(vol==previewVolume)return;
+    previewVolume=vol;Q_EMIT audioChanged();
+}
+void Studio::soundInfo(QString text){
+    audioLabel=text;Q_EMIT audioChanged();
+}
+void Studio::stopAudio(){
+    timer.stop();monitor.reset();
+    if(isPlaying){isPlaying=false;Q_EMIT playChanged();}
+}
+void Studio::pause(){if(isPlaying){pulse();stopAudio();}}
+void Studio::openOutput(bool nativeOnly,QString diagnostic){
+    using namespace cls;
+    monitor.reset();
+    auto device=QMediaDevices::defaultAudioOutput();
+    if(device.isNull()){
+        auto outputs=QMediaDevices::audioOutputs();
+        if(!outputs.isEmpty())device=outputs.front();
+    }
+    bool pcmProblem=false;
+    if(!nativeOnly){
+        if(device.isNull())diagnostic="Qt не нашёл устройство воспроизведения.";
+        else{
+            const auto requested=PcmReader::original(),preferred=device.preferredFormat();
+            QList<QAudioFormat> formats;
+            if(device.isFormatSupported(requested))formats.append(requested);
+            else diagnostic="Аудиоустройство не принимает 48 кГц, стерео, Int16.";
+            // A shared-mode device may advertise PCM16 yet only open with its
+            // current mix format. Retry with that rate and channel layout.
+            if(PcmReader::convertible(preferred)&&!formats.contains(preferred))formats.append(preferred);
+            if(formats.isEmpty())diagnostic+=" Не удалось выбрать совместимый формат.";
+            for(const auto &format:formats){
+                try{
+                    monitor=std::make_unique<Playback>();
+                    monitor->startQt(device,format,p.audio->mix,p.clip.start+at,p.clip.length-at);
+                    monitor->pump(previewVolume);
+                    soundInfo(device.description()+" · "+QString::number(format.sampleRate())+" Гц");
+                    note(QString("preview Qt rate=%1 channels=%2 format=%3").arg(format.sampleRate()).arg(format.channelCount()).arg(int(format.sampleFormat())));
+                    if(!diagnostic.isEmpty())Q_EMIT message(diagnostic+" Используется формат устройства.",false);
+                    return;
+                }catch(const Error &e){
+                    monitor.reset();const auto reason=QString::fromUtf8(e.what());
+                    pcmProblem=reason.contains("PCM");
+                    if(!diagnostic.contains(reason))diagnostic+=(diagnostic.isEmpty()?"":" ")+reason;
+                    if(pcmProblem)break;
+                }
+            }
+        }
+    }
+    if(!diagnostic.isEmpty())note("preview "+diagnostic);
+#ifdef Q_OS_WIN
+    if(!pcmProblem&&!diagnostic.contains("PCM")){
+        try{
+            monitor=std::make_unique<Playback>();
+            monitor->startWave(p.audio->mix,p.clip.start+at,p.clip.length-at);
+            monitor->pump(previewVolume);
+            soundInfo("Windows Audio · 48 000 Гц");note("preview Windows waveOut");
+            if(!diagnostic.isEmpty())Q_EMIT message(diagnostic+" Звук переключён на выход Windows.",false);
+            return;
+        }catch(const Error &e){
+            monitor.reset();diagnostic+=" "+QString::fromUtf8(e.what());
+        }
+    }
+#endif
+    soundInfo(diagnostic);
+    Q_EMIT message(diagnostic+" Просмотр без звука. Аудио в MP4 сохраняется.",false);
+}
+void Studio::pulse(){
+    if(!isPlaying)return;
+    int elapsed=int(clock.elapsed());
+    if(monitor){
+        try{
+            elapsed=monitor->pump(previewVolume);
+        }catch(const Error &e){
+            const bool native=monitor->native();monitor.reset();
+            origin=at;elapsed=0;clock.restart();
+            auto reason=QString::fromUtf8(e.what());
+            if(!native&&!reason.contains("PCM"))openOutput(true,reason);
+            else{soundInfo(reason);note("preview "+reason);Q_EMIT message(reason,false);}
+        }
+    }
+    at=qBound(0,origin+elapsed,p.clip.length);
+    if(at>=p.clip.length){at=p.clip.length;stopAudio();}
+    Q_EMIT tick();
+}
+void Studio::toggle(){
+    if(isPlaying){pause();return;}
+    if(!p.audio||inTask)return;
+    if(at>=p.clip.length)at=0;
+    origin=at;openOutput(false,{});
+    clock.restart();isPlaying=true;Q_EMIT playChanged();timer.start();
+}
+void Studio::seek(int ms){
+    if(!p.audio||inTask)return;
+    bool restart=isPlaying;stopAudio();at=qBound(0,ms,p.clip.length);Q_EMIT tick();
+    if(restart&&at<p.clip.length)toggle();
+}

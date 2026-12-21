@@ -1,0 +1,21 @@
+#pragma once
+#include <QByteArray>
+#include <QString>
+#include <QUrl>
+namespace cls {
+struct ReleaseSource {
+    QString repository;
+    bool firstReleaseConfirmed=false;
+    bool enabled()const;
+    QUrl latest()const;
+    static ReleaseSource compiled();
+};
+struct ReleaseInfo {
+    enum Status { Disabled, Invalid, Current, Available };
+    Status status=Invalid;
+    QString version;
+    QUrl archive;
+};
+inline constexpr int releaseBodyLimit=2*1024*1024;
+ReleaseInfo parseRelease(const ReleaseSource &source,const QString &installed,const QByteArray &response);
+}

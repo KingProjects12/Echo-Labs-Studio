@@ -1,0 +1,10 @@
+{
+    "version": 5,
+    "configurePresets": [
+        {"name": "release", "displayName": "Qt 6.8.3 / Windows x64 Release", "generator": "Ninja",
+         "binaryDir": "${sourceDir}/out/release",
+         "cacheVariables": {"CMAKE_BUILD_TYPE":"Release", "CMAKE_PREFIX_PATH":"$env{QT_ROOT}", "BUILD_TESTING":"ON"}}
+    ],
+    "buildPresets": [{"name": "release", "configurePreset": "release"}],
+    "testPresets": [{"name":"release","configurePreset":"release","output":{"outputOnFailure":true}}]
+}

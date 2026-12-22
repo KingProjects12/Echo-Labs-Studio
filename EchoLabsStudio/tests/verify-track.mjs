@@ -9,7 +9,7 @@ const root=process.argv[2]
 assert(root,'Pass the test output directory')
 const run=(tool,args)=>execFileSync(tool,args,{maxBuffer:32*1024*1024})
 const ff=(...args)=>run('ffmpeg',['-nostdin','-v','error',...args])
-const p=JSON.parse(readFileSync(join(root,'full','auto.clsproj'),'utf8'))
+const p=JSON.parse(readFileSync(join(root,'full','auto.studio'),'utf8'))
 assert.equal(p.clip.startMs,0)
 assert.equal(p.clip.durationMs,36700)
 assert.equal(p.clip.autoStart,false)

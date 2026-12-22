@@ -5,8 +5,6 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QIcon>
-#include <QLibraryInfo>
-#include <QTranslator>
 #include <QLocale>
 #include <QStandardPaths>
 #include <QFileInfo>
@@ -25,20 +23,17 @@ int main(int argc,char **argv) {
     app.setOrganizationName("CodeLyrics");
     app.setApplicationName("CodeLyricsStudio");
     app.setApplicationDisplayName("Echo Labs Studio");
-    app.setApplicationVersion("0.9.2");
-    app.setWindowIcon(QIcon(":/assets/studio.png"));
+    app.setApplicationVersion("0.9.3");
+    QIcon mark(":/assets/studio.ico");
+    if(mark.availableSizes().isEmpty())mark.addFile(":/assets/studio.png");
+    app.setWindowIcon(mark);
     QStringList args=app.arguments();
     if(args.contains("--qa")) {
         QStandardPaths::setTestModeEnabled(true);
         app.setApplicationName("CodeLyricsStudio-Checks");
     }
     cls::loadFonts();
-    QLocale::setDefault(QLocale(QLocale::Russian));
-    auto translations=QLibraryInfo::path(QLibraryInfo::TranslationsPath);
-    for(auto prefix:{"qtbase_ru","qtdeclarative_ru","qtmultimedia_ru"}){
-        auto tr=new QTranslator(&app);
-        if(tr->load(prefix,translations))app.installTranslator(tr);
-    }
+    QLocale::setDefault(QLocale(QLocale::English,QLocale::UnitedStates));
     qmlRegisterType<Preview>("StudioView",1,0,"ScenePreview");
     Studio studio;
     QQmlApplicationEngine engine;
@@ -47,6 +42,7 @@ int main(int argc,char **argv) {
     if(engine.rootObjects().isEmpty())return 2;
     auto window=qobject_cast<QQuickWindow*>(engine.rootObjects().constFirst());
     if(!window)return 3;
+    window->setIcon(mark);
     installCaption(window);
     auto preview=window->findChild<Preview*>("preview");
     if(!preview)return 4;

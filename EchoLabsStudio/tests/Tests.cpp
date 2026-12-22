@@ -104,8 +104,11 @@ int main(int argc,char **argv){
             CHECK(fromAudio(a,old.style).style.palette=="coal");
             CHECK(fromAudio(a,old.style).lines.isEmpty());
             CHECK(!Style::accepts("template","random")&&!Style::accepts("palette","invalid"));
+            CHECK(isProjectFile("track.STUDIO")&&isProjectFile("legacy.CLSPROJ")&&!isProjectFile("other.studio.bak"));
+            CHECK(Style::templates().size()==10&&Style::palettes().size()==10);
+            path=tmp.filePath("appearance.studio");
             Scene r;QList<QImage> rendered;
-            for(const QString &palette:QStringList{"coal","graphite","wine","violet","blood"}){
+            for(const QString &palette:Style::palettes()){
                 p.style.palette=palette;
                 const auto &c=colorsFor(palette);
                 auto luminance=[](QRgb rgb){
@@ -115,7 +118,7 @@ int main(int argc,char **argv){
                 CHECK((luminance(c.text)+.05)/(luminance(c.body)+.05)>7.);
                 CHECK((luminance(c.accent)+.05)/(luminance(c.body)+.05)>4.5);
                 CHECK((luminance(c.muted)+.05)/(luminance(c.body)+.05)>4.);
-                for(const QString &mode:QStringList{"terminal","highlight","timeline"}){
+                for(const QString &mode:Style::templates()){
                     p.style.videoTemplate=mode;p.outputGainDb=-3;
                     saveProject(p,path);auto copy=restore(readProject(path),a);
                     CHECK(copy.style.settings()==p.style.settings()&&copy.clip.start==5000&&copy.outputGainDb==-3);
@@ -135,11 +138,11 @@ int main(int argc,char **argv){
                     }
                 }
             }
-            CHECK(rendered.size()==15);
+            CHECK(rendered.size()==100);
             p.style.palette="coal";p.style.videoTemplate="terminal";
             CHECK(r.frame(p,layout(p),1350,360)==rendered.front());
             auto veryLong=estimated(QString(260,'A'),5450,7350,"manual",true);
-            for(const QString &mode:QStringList{"highlight","timeline"}){
+            for(const QString &mode:Style::templates().mid(1)){
                 p.lines={veryLong};p.style.videoTemplate=mode;p.style.right=30;p.style.bottom=32;p.style.size=140;
                 auto rows=layout(p);CHECK(rows.size()>5);
                 CHECK(!r.frame(p,rows,1310,720).isNull());
@@ -199,9 +202,9 @@ int main(int argc,char **argv){
                     try{reader.open(path,start,length,format);}catch(const Error &e){return QString::fromUtf8(e.what());}
                     return QString{};
                 };
-                CHECK(diagnostic(tmp.filePath("absent.pcm"),0,50).contains("открыть"));
-                CHECK(diagnostic(a->mix,851,10).contains("позиции"));
-                CHECK(diagnostic(a->mix,810,150).contains("чтения"));
+                CHECK(diagnostic(tmp.filePath("absent.pcm"),0,50).contains("open"));
+                CHECK(diagnostic(a->mix,851,10).contains("seek"));
+                CHECK(diagnostic(a->mix,810,150).contains("read"));
                 auto bad=tmp.filePath("bad.mp3");saveAtomic(bad,QByteArray(30000,'?'));CHECK(rejects([&]{decode(bad);}));
             }else{
                 auto p=fromAudio(a);p.clip.set(100,500,850,false);p.lines={estimated("Test code",120,590,"manual")};

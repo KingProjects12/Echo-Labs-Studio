@@ -14,6 +14,8 @@ struct Line {
 using Lines=QVector<Line>;
 struct Style {
     QString palette="coal",videoTemplate="terminal";
+    static const QStringList &templates();
+    static const QStringList &palettes();
     static bool accepts(const QString &name,const QString &id);
     Style forNewTrack() const;
     int size=100,speed=100,glow=45,bass=65,motion=25,particles=112,right=15,bottom=17,seed=42;
@@ -41,6 +43,7 @@ QJsonArray serializeLines(const Lines &lines);
 Lines deserializeLines(const QJsonArray &array,int duration);
 void validate(const Lines &lines,int duration);
 Project fromAudio(Track audio,const Style &s={});
+bool isProjectFile(const QString &path);
 void saveProject(const Project &project,const QString &path);
 struct Document {QString source,hash; QJsonObject json;};
 Document readProject(const QString &path);

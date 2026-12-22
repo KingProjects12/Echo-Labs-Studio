@@ -14,6 +14,8 @@
 
 class Studio : public QObject {
     Q_OBJECT
+    Q_PROPERTY(QStringList templateIds READ templateIds CONSTANT)
+    Q_PROPERTY(QStringList paletteIds READ paletteIds CONSTANT)
     Q_PROPERTY(QVariantMap info READ info NOTIFY changed)
     Q_PROPERTY(int position READ position NOTIFY tick)
     Q_PROPERTY(bool playing READ playing NOTIFY playChanged)
@@ -32,12 +34,14 @@ class Studio : public QObject {
     QString projectFile,folder,lastOutput,needsProject;
     bool changedSinceSave=false,inTask=false,isPlaying=false;
     int at=0,origin=0,percent=0;
+    QVariantList trackLevels;
+    void applyRange(const cls::Clip &next);
     cls::Job job;
     QString stage;
     QTimer timer;
     QElapsedTimer clock;
     std::unique_ptr<cls::Playback> monitor;
-    QString audioLabel="Системный аудиовыход";
+    QString audioLabel="System audio output";
     int previewVolume=100;
     void openOutput(bool nativeOnly,QString diagnostic);
     void soundInfo(QString text);
@@ -57,6 +61,8 @@ public:
     explicit Studio(QObject *parent=nullptr);
     ~Studio();
     const cls::Project &project()const{return p;}
+    QStringList templateIds()const{return cls::Style::templates();}
+    QStringList paletteIds()const{return cls::Style::palettes();}
     QVariantMap info() const {return view;}
     QString result()const{return lastOutput;}
     bool busy()const{return inTask;}
@@ -75,6 +81,7 @@ public:
     Q_INVOKABLE void setFolder(QString url);
     Q_INVOKABLE void setTag(QString name,QString artist);
     Q_INVOKABLE void setLanguage(QString code);
+    Q_INVOKABLE void trim(int startMs,int endMs);
     Q_INVOKABLE bool setClip(QString start,QString duration,bool automatic);
     Q_INVOKABLE void style(QString key,int value);
     Q_INVOKABLE bool setLook(QString key,QString id);

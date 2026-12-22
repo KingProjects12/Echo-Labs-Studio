@@ -2,6 +2,7 @@
 <file>assets/DejaVuSansMono.ttf</file>
 <file>assets/DejaVuSansMono-Bold.ttf</file>
 <file>assets/studio.png</file>
+<file>assets/studio.ico</file>
 <file>app/Main.qml</file>
 <file>render/blood.hlsl</file>
 </qresource></RCC>

@@ -3,6 +3,7 @@
 #include <QTimer>
 #ifdef Q_OS_WIN
 #include <QOperatingSystemVersion>
+#include <QImage>
 #include <windows.h>
 #include <dwmapi.h>
 
@@ -12,9 +13,35 @@ namespace {
 class Caption final : public QObject {
     QWindow *window;
     bool queued=false;
+    HICON small=nullptr,large=nullptr;
+    int lastSize=0;
+    // Some Qt platform backends accept a QIcon without installing HWND icons.
+    // Use the same icon group as Explorer, including the pixel-fitted small sizes.
+    static HICON loadMark(int size) {
+        auto h=static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr),
+            MAKEINTRESOURCEW(1),IMAGE_ICON,size,size,LR_DEFAULTCOLOR));
+        if(h)return h;
+        QImage fallback(":/assets/studio.png");
+        return fallback.isNull()?nullptr:fallback.scaled(size,size,Qt::IgnoreAspectRatio,Qt::SmoothTransformation).toHICON();
+    }
+    void installMark(HWND hwnd){
+        const int side=qMax(16,qRound(16*window->devicePixelRatio()));
+        auto set=[&](WPARAM kind,HICON &owned,int pixels){
+            auto next=owned&&lastSize==side?owned:loadMark(pixels);
+            if(!next)return;
+            if(reinterpret_cast<HICON>(SendMessageW(hwnd,WM_GETICON,kind,0))!=next)
+                SendMessageW(hwnd,WM_SETICON,kind,reinterpret_cast<LPARAM>(next));
+            if(owned&&owned!=next)DestroyIcon(owned);
+            owned=next;
+        };
+        set(ICON_SMALL,small,side);
+        set(ICON_BIG,large,2*side);
+        lastSize=side;
+    }
     void refresh() {
         if(!window->handle())return;
         const auto hwnd=reinterpret_cast<HWND>(window->winId());
+        installMark(hwnd);
         HIGHCONTRASTW hc{};hc.cbSize=sizeof(hc);
         const bool contrast=SystemParametersInfoW(SPI_GETHIGHCONTRAST,sizeof(hc),&hc,0)&&
                              (hc.dwFlags&HCF_HIGHCONTRASTON);
@@ -57,6 +84,7 @@ class Caption final : public QObject {
     bool eventFilter(QObject *obj,QEvent *e)override {
         if(obj==window&&!queued&&(e->type()==QEvent::Show||e->type()==QEvent::WinIdChange||
             e->type()==QEvent::ThemeChange||e->type()==QEvent::WindowActivate||
+            e->type()==QEvent::DevicePixelRatioChange||
             e->type()==QEvent::ApplicationPaletteChange)){
             queued=true;
             QTimer::singleShot(0,this,[this]{queued=false;refresh();});
@@ -64,6 +92,10 @@ class Caption final : public QObject {
         return false;
     }
 public:
+    ~Caption()override {
+        if(small)DestroyIcon(small);
+        if(large)DestroyIcon(large);
+    }
     explicit Caption(QWindow *w):QObject(w),window(w){w->installEventFilter(this);refresh();}
 };
 }
@@ -83,7 +115,19 @@ QString captionStatus(QWindow *window){
     const auto flags=GetWindowLongPtrW(hwnd,GWL_STYLE);
     const auto required=WS_CAPTION|WS_THICKFRAME|WS_SYSMENU|WS_MAXIMIZEBOX|WS_MINIMIZEBOX;
     const bool system=(flags&required)==required&&GetSystemMenu(hwnd,FALSE);
-    return QString("%1 frame=%2").arg(window->property("captionBackend").toString()).arg(system);
+    auto markSize=[&](WPARAM kind){
+        auto h=reinterpret_cast<HICON>(SendMessageW(hwnd,WM_GETICON,kind,0));
+        if(!h)return 0;
+        const auto icon=QImage::fromHICON(h);
+        int violet=0;
+        for(int y=0;y<icon.height();++y)for(int x=0;x<icon.width();++x){
+            const auto px=icon.pixel(x,y);
+            if(qBlue(px)>190&&qBlue(px)>qGreen(px)+35&&qRed(px)>120)++violet;
+        }
+        return violet>icon.width()*icon.height()/16?icon.width():0;
+    };
+    return QString("%1 frame=%2 icons=%3/%4").arg(window->property("captionBackend").toString())
+        .arg(system).arg(markSize(ICON_SMALL)).arg(markSize(ICON_BIG));
 #else
     Q_UNUSED(window);
     return QStringLiteral("system");

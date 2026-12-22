@@ -1,5 +1,5 @@
-<svg viewBox="0 0 128 128" width="512" height="512" xmlns="http://www.w3.org/2000/svg">
-<defs><linearGradient id="a" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#a37dff"/><stop offset="100%" stop-color="#682fea"/></linearGradient></defs>
-<rect x="2" y="2" width="124" height="124" rx="32" fill="url(#a)"/>
-<path d="M34 43 L16 64 L34 85 M94 43 L112 64 L94 85 M48 53 L48 75 M64 30 L64 98 M80 44 L80 84" fill="none" stroke="white" stroke-linejoin="round" stroke-linecap="round" stroke-width="9"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>Echo Labs Studio</title>
+  <rect width="256" height="256" rx="44" fill="#100e19"/>
+  <path fill="#b59aff" d="M24 40h100v26H54v36h64v25H54v39h70v26H24Z M134 192h98v24h-98Z"/>
 </svg>

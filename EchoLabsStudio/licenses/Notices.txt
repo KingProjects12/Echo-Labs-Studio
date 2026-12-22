@@ -1,29 +1,36 @@
-Echo Labs Studio 0.9.2 — локальная сборка для проверки
+Echo Labs Studio 0.9.3 | Third-party notices
 
-В папке лежат лицензии и сведения об авторах сторонних компонентов.
-Само приложение написано на C++20, QML и HLSL. Шрифт DejaVu Sans Mono внедрён в ресурсы.
-Псевдокод используется только при рисовании текста.
+These notices cover individual components. They do not assign a license to
+the application. The local update contains the application executable,
+instructions, the runtime file list, the local copy script and notices.
 
-Qt 6.8.3 (Qt Company и участники Qt Project), включая Qt Base, Qt Declarative, Qt Multimedia,
-Qt SVG и Qt Translations. Динамические библиотеки LGPL-3.0. В комплекте есть тексты LGPL-3
-и GPL-3 и сведения об авторах. Доступна замена библиотек совместимыми версиями и отладка
-их модификаций. Исходники соответствующей версии Qt можно получить по адресу
-https://download.qt.io/archive/qt/6.8/6.8.3/submodules/
+Included in the executable
+  whisper.cpp 1.8.2 and ggml 0.9.4, statically linked under the MIT license.
+  Copyright notices and permission terms are in Whisper-MIT.txt.
+  DejaVu Sans Mono regular and bold, Bitstream Vera license with DejaVu
+  additions. See DejaVu.txt. The application uses the unmodified fonts.
+  MinGW-w64 and GCC 14 runtime terms are in MinGW-w64.txt and MinGW-GCC.txt.
 
-FFmpeg и ffprobe 9.1 Essentials от Gyan вызываются как отдельные процессы.
-Сборка с поддержкой x264, GPLv3. Файлы FFmpeg-GPL.txt и FFmpeg-Build.txt содержат
-лицензию и сведения о сборке. Дистрибутивы доступны на https://www.gyan.dev/ffmpeg/builds/
-Исходный код версии 9.1 доступен на https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
+External components reused locally
+  This application uses Qt 6.8.3, copyright The Qt Company Ltd. and other
+  contributors, under the GNU Lesser General Public License version 3.
+  The Qt libraries are dynamically linked and replaceable by compatible
+  versions. Modification of the Qt libraries and reverse engineering for
+  debugging such modifications are expressly permitted. See LGPL-3.txt,
+  GPL-3.txt and the included Qt attribution files. Qt modules used include
+  Qt Base, Declarative, Multimedia and SVG. Upstream source reference:
+  https://download.qt.io/archive/qt/6.8/6.8.3/submodules/
 
-MinGW-w64, libwinpthread и GCC 14. Включены уведомления и исключение для runtime GCC.
-Шрифт DejaVu Sans Mono — лицензия Bitstream Vera и дополнения DejaVu, см. DejaVu.txt.
-whisper.cpp 1.8.2 и ggml 0.9.4 собраны статически из вложенных исходников C++.
-Модели Whisper Base Q5_1, Whisper Small.en Q5_1 и Silero VAD v5.1.2 имеют лицензию MIT, см. Whisper-MIT.txt.
-Источники моделей и контрольные суммы приведены в документации исходников.
+  FFmpeg and ffprobe run as independent command line tools. The 0.9.2
+  environment used Gyan 9.1 Essentials with x264 and x265 under GPLv3.
+  FFmpeg-GPL.txt and FFmpeg-Build.txt describe that external build.
+  No copy of that build is distributed in the update. These references
+  alone do not provide all corresponding source for that static build.
 
-«Сигнал» — специально подготовленный тест. Собственная программно синтезированная музыка,
-оригинальный русский текст и синтетическая речь Piper ru_RU-denis-medium.
-Для голоса использован открытый набор данных CC0 согласно карточке
-https://huggingface.co/rhasspy/piper-voices/tree/main/ru/ru_RU/denis/medium
-Голосовая модель и движок синтеза речи в приложение не входят.
-В комплекте нет музыки, текста и кадров пользовательского референса.
+  Whisper Base Q5_1, Whisper Small.en Q5_1 and Silero VAD 5.1.2 weights
+  are external local files. See Whisper-MIT.txt and BUILD.md in the
+  source distribution for attribution and expected checksums.
+
+The update does not include the Qt or MinGW DLLs, FFmpeg tools or weights.
+Before redistributing any third-party binaries, verify the specific build,
+its complete notices and any required corresponding source.

@@ -1,5 +1,6 @@
 #include "render/Scene.h"
 #include "render/Colors.h"
+#include "render/Templates.h"
 #include <QPainter>
 #include <QFontDatabase>
 #include <QFontMetricsF>
@@ -175,7 +176,8 @@ static void drawHeader(QPainter &g,const Project &p,double bass){
     if(p.style.videoTemplate!="terminal"){
         title(g,p.title.simplified(),164,201,45,720,c.text);
         title(g,p.artist.simplified(),66,299,29,706,c.secondary,false);
-        const QString label=p.style.videoTemplate=="highlight"?"LYRICS":"WAVE";
+        const QString label=p.style.videoTemplate=="highlight"?"LYRICS":
+                            p.style.videoTemplate=="timeline"?"WAVE":p.style.videoTemplate.toUpper();
         title(g,label,1012,194,25,130,c.accent,true,true);
         g.fillRect(QRectF(65,243,948,2),QColor(c.rule));
         return;
@@ -424,6 +426,8 @@ QImage Scene::frame(const Project &p,const QVector<Row> &rows,double ms,int w){
     if(s.videoTemplate=="timeline"){
         timeline(g,p,ms,bass);
         if(!p.visualizer)drawLyrics(g,p,rows,ms,bass);
+    }else if(s.videoTemplate!="terminal"&&s.videoTemplate!="highlight"){
+        drawTemplate(g,p,rows,ms,bass);
     }else{
         if(p.visualizer)wave(g,p,ms,943,true,bass);
         else if(s.videoTemplate=="highlight")drawLyrics(g,p,rows,ms,bass);

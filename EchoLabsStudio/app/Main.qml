@@ -29,9 +29,9 @@ ApplicationWindow {
     palette.placeholderText: "#868691"
 
     readonly property var d: studio.info
-    readonly property var videoAccents: ({"coal":"#f2c683","graphite":"#76d8f9","wine":"#ff94af","violet":"#c3a0ff","blood":"#ff3155"})
+    readonly property var videoAccents: ({"coal":"#f2c683","graphite":"#76d8f9","wine":"#ff94af","violet":"#c3a0ff","blood":"#ff3155","lagoon":"#53f2cd","ember":"#ff9851","cobalt":"#829fff","rose":"#ff8dea","lime":"#c0ef54"})
     readonly property color videoAccent:videoAccents[d.style.palette]||"#f2c683"
-    readonly property var videoBases: ({"coal":"#101113","graphite":"#18232f","wine":"#30111f","violet":"#211638","blood":"#12050d"})
+    readonly property var videoBases: ({"coal":"#101113","graphite":"#18232f","wine":"#30111f","violet":"#211638","blood":"#12050d","lagoon":"#082729","ember":"#32190b","cobalt":"#0d1644","rose":"#341131","lime":"#1a250b"})
     readonly property color fg: "#f2f2f4"
     readonly property color dim: "#a1a1ad"
     readonly property color faint: "#737381"
@@ -58,6 +58,7 @@ ApplicationWindow {
     property bool soundCollapsed: true
     readonly property int currentMs: d.start + studio.position
     readonly property int currentLine: {
+        if(!d.loaded||currentMs>=d.end)return -1
         for(let i = d.lines.length - 1; i>=0; --i)
             if(d.lines[i].begin <= currentMs && d.lines[i].end > currentMs) return i
         return -1
@@ -86,7 +87,7 @@ ApplicationWindow {
         if (studio.busy) return
         let name=String(value)
         if (/\.(srt|lrc)$/i.test(name)) {
-            if(!d.loaded){notify("Сначала выберите аудио.",true);return}
+            if(!d.loaded){notify("Choose an audio file first.",true);return}
             subs=name; replaceLocked=false; originSheet.open(); return
         }
         if (d.dirty) { pending=name; unsaved.open(); return }
@@ -105,7 +106,7 @@ ApplicationWindow {
         } else { afterSave=next;saveDialog.open() }
     }
     function updateClip() {
-        if(!studio.setClip(startField.text,lengthField.text,autoCheck.checked))return
+        studio.setClip(startField.text,lengthField.text,autoCheck.checked)
         startField.text=studio.time(d.start)
         lengthField.text=studio.time(d.duration)
     }
@@ -155,8 +156,8 @@ ApplicationWindow {
     Connections {
         target: studio
         function onChanged() {
-            if(!startField.activeFocus)startField.text=studio.time(root.d.start)
-            if(!lengthField.activeFocus)lengthField.text=studio.time(root.d.duration)
+            if(!startField.activeFocus)startField.text=studio.time(studio.info.start)
+            if(!lengthField.activeFocus)lengthField.text=studio.time(studio.info.duration)
             autoCheck.checked=root.d.automatic
             wave.requestPaint()
         }
@@ -167,6 +168,7 @@ ApplicationWindow {
             lengthField.text=studio.time(studio.info.duration)
             autoCheck.checked=studio.info.automatic
             lyrics.positionViewAtBeginning()
+            Qt.callLater(lyrics.followPlayhead)
         }
         function onUpdateAvailable(version){updateSheet.releaseVersion=version;updateSheet.open()}
         function onFinished(details) {root.resultInfo=details;resultSheet.open()}
@@ -314,7 +316,7 @@ ApplicationWindow {
         property var sheet
         Layout.fillWidth:true
         Head{text:parent.title;font.pixelSize:18;Layout.fillWidth:true}
-        Btn{glyph:"close";flatLook:true;implicitHeight:30;onClicked:parent.sheet.close();hint:"Закрыть"}
+        Btn{glyph:"close";flatLook:true;implicitHeight:30;onClicked:parent.sheet.close();hint:"Close"}
     }
 
     component Meter: ColumnLayout {
@@ -417,7 +419,7 @@ ApplicationWindow {
     component LanguageMenu: ComboBox {
         id:lang
         readonly property var codes:["auto","ru","en","es","de","fr","it","pt","uk","ja","ko","zh"]
-        model:["Авто","Русский","English","Español","Deutsch","Français","Italiano","Português","Українська","日本語","한국어","中文"]
+        model:["Auto","Russian","English","Spanish","German","French","Italian","Portuguese","Ukrainian","Japanese","Korean","Chinese"]
         currentIndex:Math.max(0,codes.indexOf(root.d.language))
         onActivated:function(i){studio.setLanguage(codes[i])}
         implicitHeight:32;implicitWidth:104
@@ -446,8 +448,8 @@ ApplicationWindow {
                 Image{source:"qrc:/assets/studio.png";sourceSize.width:80;sourceSize.height:80;Layout.preferredWidth:36;Layout.preferredHeight:36;Layout.maximumHeight:36;Layout.maximumWidth:36;smooth:true}
                 Head{text:"Echo Labs Studio";font.pixelSize:root.compact?14:18;font.letterSpacing:-.5;Layout.rightMargin:root.compact?0:8}
                 Rectangle{implicitWidth:1;implicitHeight:25;color:"#303036";visible:!root.compact}
-                Btn{glyph:"folder";text:root.compact?"":"Проект";hint:"Открыть проект или трек  ·  Ctrl+O";flatLook:true;onClicked:openDialog.open()}
-                Btn{glyph:"save";hint:"Сохранить проект  ·  Ctrl+S";enabled:root.d.loaded;onClicked:root.saveFile(false,false);flatLook:true}
+                Btn{glyph:"folder";text:root.compact?"":"Project";hint:"Open a project or track  ·  Ctrl+O";flatLook:true;onClicked:openDialog.open()}
+                Btn{glyph:"save";hint:"Save project  ·  Ctrl+S";enabled:root.d.loaded;onClicked:root.saveFile(false,false);flatLook:true}
                 Item{Layout.fillWidth:true;Layout.minimumWidth:0;Layout.preferredWidth:70}
                 Rectangle{
                     visible:root.d.loaded;Layout.fillWidth:true;Layout.preferredWidth:330;Layout.maximumWidth:390;Layout.minimumWidth:0
@@ -462,14 +464,14 @@ ApplicationWindow {
                     MouseArea{id:metadataArea;anchors.fill:parent;hoverEnabled:true;cursorShape:Qt.PointingHandCursor;onClicked:{nameField.text=root.d.title;artistField.text=root.d.artist;metadata.open()}}
                 }
                 Item{Layout.fillWidth:true;Layout.minimumWidth:0;Layout.preferredWidth:70}
-                Btn{glyph:"plus";text:"Новый трек";onClicked:trackDialog.open()}
+                Btn{glyph:"plus";text:"New track";onClicked:trackDialog.open()}
                 Btn{
-                    objectName:"createButton";primary:true;glyph:"spark";text:"Создать"
+                    objectName:"createButton";primary:true;glyph:"spark";text:"Create"
                     Layout.preferredWidth:root.compact?115:139
                     implicitHeight:40
                     onClicked:{if(!root.d.loaded)trackDialog.open();else {root.contentItem.forceActiveFocus();studio.create()}}
                 }
-                Btn{glyph:"dots";flatLook:true;hint:"Файлы и настройки";onClicked:options.open()}
+                Btn{glyph:"dots";flatLook:true;hint:"Files and settings";onClicked:options.open()}
             }
         }
         RowLayout{
@@ -482,8 +484,8 @@ ApplicationWindow {
                 Layout.fillHeight:true;Layout.minimumHeight:0;spacing:10
                 RowLayout{
                     visible:root.compact;Layout.fillWidth:true;spacing:5
-                    Btn{text:"Текст";glyph:"file";selected:root.sideTab===0;onClicked:root.sideTab=0;Layout.fillWidth:true;implicitHeight:32}
-                    Btn{text:"Оформление";glyph:"wave";selected:root.sideTab===1;onClicked:root.sideTab=1;Layout.fillWidth:true;implicitHeight:32}
+                    Btn{text:"Lyrics";glyph:"file";selected:root.sideTab===0;onClicked:root.sideTab=0;Layout.fillWidth:true;implicitHeight:32}
+                    Btn{text:"Appearance";glyph:"wave";selected:root.sideTab===1;onClicked:root.sideTab=1;Layout.fillWidth:true;implicitHeight:32}
                 }
                 Item{
                     id:leftHost
@@ -499,14 +501,14 @@ ApplicationWindow {
                                 spacing:root.shortWindow?4:9
                                 RowLayout{
                                     Layout.fillWidth:true
-                                    Head{text:"Фрагмент";Layout.fillWidth:true}
+                                    Head{text:"Clip";Layout.fillWidth:true}
                                     CodeText{color:root.dim;text:root.d.loaded?studio.time(root.d.total,false):"—:—"}
                                 }
                                 RowLayout{
                                     Layout.fillWidth:true;spacing:10
                                     ColumnLayout{
                                         spacing:4
-                                        Txt{text:"Начало";font.pixelSize:12;color:root.dim}
+                                        Txt{text:"Start";font.pixelSize:12;color:root.dim}
                                         ClockInput{
                                             id:startField;objectName:"startField";Layout.fillWidth:true;Layout.minimumWidth:0
                                             enabled:root.d.loaded
@@ -518,7 +520,7 @@ ApplicationWindow {
                                     }
                                     ColumnLayout{
                                         spacing:4
-                                        Txt{text:"Длительность";font.pixelSize:12;color:root.dim}
+                                        Txt{text:"Duration";font.pixelSize:12;color:root.dim}
                                         ClockInput{
                                             id:lengthField;objectName:"lengthField";Layout.fillWidth:true;Layout.minimumWidth:0
                                             enabled:root.d.loaded
@@ -529,7 +531,7 @@ ApplicationWindow {
                                     }
                                 }
                                 Check{
-                                    id:autoCheck;objectName:"autoCheck";text:"Начать за 0,5 с до вокала";checked:false
+                                    id:autoCheck;objectName:"autoCheck";text:"Start 0.5 s before vocals";checked:false
                                     enabled:root.d.loaded
                                     onToggled:root.updateClip()
                                 }
@@ -541,14 +543,14 @@ ApplicationWindow {
                                 anchors.fill:parent;anchors.margins:root.shortWindow?11:16;spacing:root.shortWindow?6:11
                                 RowLayout{
                                     Layout.fillWidth:true
-                                    Head{text:"Текст песни";Layout.fillWidth:true}
+                                    Head{text:"Lyrics";Layout.fillWidth:true}
                                     Txt{visible:root.d.detected!=="";color:root.lilac;text:root.d.detected.toUpperCase();font.pixelSize:11}
                                     LanguageMenu{}
                                 }
                                 RowLayout{
                                     Layout.fillWidth:true;spacing:7
-                                    Btn{text:"Распознать";glyph:"wave";Layout.fillWidth:true;implicitHeight:33;enabled:root.d.loaded;onClicked:studio.transcribe();hint:"Обновить распознавание, сохранив закреплённые строки"}
-                                    Btn{text:"Без слов";selected:root.d.visual;implicitHeight:33;enabled:root.d.loaded;onClicked:studio.visual(!root.d.visual);hint:"Создать визуализатор, сохранив текст проекта"}
+                                    Btn{text:"Transcribe";glyph:"wave";Layout.fillWidth:true;implicitHeight:33;enabled:root.d.loaded;onClicked:studio.transcribe();hint:"Transcribe again and keep locked lines"}
+                                    Btn{text:"No lyrics";selected:root.d.visual;implicitHeight:33;enabled:root.d.loaded;onClicked:studio.visual(!root.d.visual);hint:"Create a visualizer and keep the lyrics in the project"}
                                 }
                                 Divider{}
                                 Item{
@@ -558,11 +560,11 @@ ApplicationWindow {
                                         anchors.centerIn:parent;width:parent.width-8;spacing:9
                                         Glyph{visible:parent.parent.height>112;icon:root.d.visual?"wave":"file";width:29;height:29;ink:root.faint;anchors.horizontalCenter:parent.horizontalCenter}
                                         Txt{
-                                            text:root.d.visual?"Визуализатор":root.d.loaded?"Текст появится здесь":"Пока нет строк"
+                                            text:root.d.visual?"Visualizer":root.d.loaded?"Lyrics will appear here":"No lines yet"
                                             width:parent.width;horizontalAlignment:Text.AlignHCenter;font.weight:Font.Medium
                                         }
                                         Txt{
-                                            text:root.d.visual?"В клипе останутся музыка и волна.":root.d.loaded?"Нажмите «Создать» для распознавания или добавьте текст вручную.":"Выберите трек или перетащите его на сцену."
+                                            text:root.d.visual?"The clip will contain music and a waveform.":root.d.loaded?"Click Create to transcribe, or add lyrics manually.":"Choose a track or drop it onto the preview."
                                             wrapMode:Text.WordWrap;elide:Text.ElideNone
                                             lineHeight:1.23;width:parent.width;color:root.dim;font.pixelSize:12
                                             horizontalAlignment:Text.AlignHCenter
@@ -574,15 +576,22 @@ ApplicationWindow {
                                         model:root.d.lines
                                         boundsBehavior:Flickable.StopAtBounds
                                         ScrollBar.vertical:ScrollBar{}
+                                        objectName:"lyricList"
+                                        function followPlayhead(){
+                                            if(root.currentLine>=0 && root.currentLine<count)
+                                                positionViewAtIndex(root.currentLine,ListView.Contain)
+                                        }
                                         Connections {
                                             target:root
-                                            function onCurrentLineChanged(){if(studio.playing && root.currentLine>=0)lyrics.positionViewAtIndex(root.currentLine,ListView.Contain)}
+                                            function onCurrentLineChanged(){Qt.callLater(lyrics.followPlayhead)}
                                         }
+                                        onModelChanged:Qt.callLater(lyrics.followPlayhead)
                                         delegate:Rectangle{
                                             id:row
                                             required property int index
                                             required property var modelData
-                                            property bool highlighted:root.currentLine===index
+                                            readonly property bool highlighted:root.currentLine===index
+                                            objectName:"lyricRow"+index
                                             width:lyrics.width-5;height:root.shortWindow?47:52;radius:9
                                             color:highlighted?"#261e39":rowMouse.containsMouse?"#202025":"#17171a"
                                             border.color:highlighted?"#6548a0":"transparent"
@@ -599,7 +608,7 @@ ApplicationWindow {
                                                     Txt{text:row.modelData.text;Layout.fillWidth:true;Layout.minimumWidth:0;font.weight:row.highlighted?Font.DemiBold:Font.Normal}
                                                     Txt{
                                                         visible:text!=="";Layout.fillWidth:true;Layout.minimumWidth:0
-                                                        text:(row.modelData.review?"! Проверить  ":"")+(row.modelData.approx?"≈ Метки слов":"")
+                                                        text:(row.modelData.review?"! Review  ":"")+(row.modelData.approx?"≈ Word timing":"")
                                                         color:row.modelData.review?"#efb576":root.faint;font.pixelSize:10
                                                     }
                                                 }
@@ -607,7 +616,7 @@ ApplicationWindow {
                                                     flatLook:true;glyph:studio.playing?"mark":row.modelData.locked?"lock":"edit"
                                                     ink:row.modelData.locked?root.lilac:root.dim
                                                     implicitWidth:27;implicitHeight:30;leftPadding:3
-                                                    hint:studio.playing?"Начало строки здесь":"Изменить строку и слова"
+                                                    hint:studio.playing?"Set the line start here":"Edit line and words"
                                                     onClicked:if(studio.playing)studio.anchor(row.index);else root.openEditor(row.index)
                                                 }
                                             }
@@ -618,8 +627,8 @@ ApplicationWindow {
                                 RowLayout{
                                     Layout.fillWidth:true;spacing:6
                                     Btn{glyph:"file";text:"SRT / LRC";enabled:root.d.loaded;Layout.fillWidth:true;implicitHeight:34;onClicked:subDialog.open()}
-                                    Btn{text:"Вставить";enabled:root.d.loaded;Layout.fillWidth:true;implicitHeight:34;onClicked:root.pasteOpen()}
-                                    Btn{glyph:"plus";hint:"Добавить строку";enabled:root.d.loaded;implicitHeight:34;onClicked:root.openEditor(-1)}
+                                    Btn{text:"Paste";enabled:root.d.loaded;Layout.fillWidth:true;implicitHeight:34;onClicked:root.pasteOpen()}
+                                    Btn{glyph:"plus";hint:"Add a line";enabled:root.d.loaded;implicitHeight:34;onClicked:root.openEditor(-1)}
                                 }
                             }
                         }
@@ -634,11 +643,11 @@ ApplicationWindow {
                     anchors.fill:parent;anchors.margins:root.shortWindow?9:14;spacing:root.shortWindow?7:12
                     RowLayout{
                         Layout.fillWidth:true;spacing:6
-                        Cap{text:"ПРЕДПРОСМОТР";Layout.fillWidth:true}
+                        Cap{text:"PREVIEW";Layout.fillWidth:true}
                         CodeText{visible:root.width>780;text:"9:16";color:root.faint}
                         Btn{
                             glyph:"bounds";selected:root.bounds;flatLook:true;implicitHeight:27
-                            hint:"Безопасная область. Видна только в редакторе"
+                            hint:"Show safe area in the editor"
                             onClicked:root.bounds=!root.bounds
                         }
                     }
@@ -680,23 +689,23 @@ ApplicationWindow {
                                 Column{
                                     anchors.horizontalCenter:parent.horizontalCenter;y:parent.height*.455
                                     width:parent.width;spacing:root.shortWindow?7:11
-                                    Txt{text:"Добавьте трек";anchors.horizontalCenter:parent.horizontalCenter;font.pixelSize:Math.min(19,frame.width/11);font.weight:Font.DemiBold}
-                                    Txt{text:"Перетащите MP3 или WAV";anchors.horizontalCenter:parent.horizontalCenter;color:root.dim;font.pixelSize:Math.min(12,frame.width/14)}
+                                    Txt{text:"Add a track";anchors.horizontalCenter:parent.horizontalCenter;font.pixelSize:Math.min(19,frame.width/11);font.weight:Font.DemiBold}
+                                    Txt{text:"Drop an MP3 or WAV here";anchors.horizontalCenter:parent.horizontalCenter;color:root.dim;font.pixelSize:Math.min(12,frame.width/14)}
                                     Btn{
-                                        primary:true;glyph:"music";text:"Выбрать файл";implicitHeight:36
+                                        primary:true;glyph:"music";text:"Choose file";implicitHeight:36
                                         anchors.horizontalCenter:parent.horizontalCenter
                                         onClicked:trackDialog.open()
                                     }
                                 }
                             }
                             Rectangle{
-                                visible:root.d.loaded&&!studio.playing&&studio.position===0
+                                visible:root.d.loaded&&!studio.playing&&studio.position===0&&!root.d.visual&&!root.d.lines.length
                                 anchors.fill:parent;color:root.videoBases[root.d.style.palette]||"#101113"
                                 Column{
                                     width:parent.width-18;anchors.centerIn:parent;spacing:13
                                     Glyph{icon:"wave";width:40;height:40;ink:root.videoAccent;anchors.horizontalCenter:parent.horizontalCenter}
                                     CodeText{text:root.d.title.toUpperCase();width:parent.width;horizontalAlignment:Text.AlignHCenter;font.pixelSize:16}
-                                    Txt{text:root.d.visual?"Музыка без слов":root.d.lines.length?"Пробел для просмотра":"Нажмите «Создать»";color:root.dim;anchors.horizontalCenter:parent.horizontalCenter}
+                                    Txt{text:root.d.visual?"Music only":root.d.lines.length?"Press Space to preview":"Click Create";color:root.dim;anchors.horizontalCenter:parent.horizontalCenter}
                                 }
                                 MouseArea{anchors.fill:parent;cursorShape:Qt.PointingHandCursor;onClicked:studio.toggle()}
                             }
@@ -712,7 +721,7 @@ ApplicationWindow {
                         Rectangle{
                             anchors.fill:parent;visible:drop.containsDrag
                             color:"#df1e1530";border.color:root.violet;radius:12
-                            Head{text:"Отпустите файл";anchors.centerIn:parent;color:"#e3d6ff"}
+                            Head{text:"Drop your file";anchors.centerIn:parent;color:"#e3d6ff"}
                         }
                     }
                 }
@@ -732,44 +741,125 @@ ApplicationWindow {
             RowLayout{
                 anchors.fill:parent;anchors.leftMargin:root.compact?14:23;anchors.rightMargin:anchors.leftMargin
                 spacing:root.compact?8:14
-                Btn{glyph:"start";flatLook:true;hint:"К началу";enabled:root.d.loaded;onClicked:studio.seek(0)}
+                Btn{glyph:"start";flatLook:true;hint:"Back to the start";enabled:root.d.loaded;onClicked:studio.seek(0)}
                 Btn{
                     objectName:"playButton";glyph:studio.playing?"pause":"play";primary:true
-                    enabled:root.d.loaded;implicitWidth:42;implicitHeight:42;hint:studio.playing?"Пауза  ·  Пробел":"Слушать  ·  Пробел"
+                    enabled:root.d.loaded;implicitWidth:42;implicitHeight:42;hint:studio.playing?"Pause  ·  Space":"Play  ·  Space"
                     onClicked:studio.toggle()
                 }
                 Row{
                     spacing:6
-                    CodeText{text:studio.time(studio.position,false);font.pixelSize:13}
+                    CodeText{text:studio.time(root.currentMs,false);font.pixelSize:13}
                     CodeText{text:"/";color:root.faint}
-                    CodeText{text:studio.time(root.d.duration,false);color:root.dim;font.pixelSize:13}
+                    CodeText{text:studio.time(root.d.total,false);color:root.dim;font.pixelSize:13}
                 }
-                Item{
-                    Layout.fillWidth:true;Layout.minimumWidth:70;Layout.preferredHeight:46
-                    Canvas{
+                Item {
+                    id: rangeBar
+                    objectName: "rangeBar"
+                    Layout.fillWidth:true;Layout.minimumWidth:84;Layout.preferredHeight:48
+                    readonly property real inset: 13
+                    readonly property real span: Math.max(1,width - 2*inset)
+                    readonly property real leftX: loc(root.d.start)
+                    readonly property real rightX: loc(root.d.end)
+                    readonly property bool closeHandles: rightX-leftX<27
+                    readonly property real inY: height/2-(closeHandles?11:0)
+                    readonly property real outY: height/2+(closeHandles?11:0)
+                    function loc(ms) {return inset+span*ms/Math.max(1,root.d.total)}
+                    function sourceAt(pos) {
+                        return Math.max(0,Math.min(root.d.total,Math.round((pos-inset)*root.d.total/span)))
+                    }
+                    Canvas {
                         id:wave;anchors.fill:parent
                         onWidthChanged:requestPaint()
+                        onHeightChanged:requestPaint()
                         onPaint:{
                             let c=getContext("2d");c.reset()
-                            let a=root.d.points
-                            let x=width*studio.position/Math.max(1,root.d.duration)
-                            let n=Math.max(20,Math.floor(width/4))
+                            const a=root.d.points
+                            const x=rangeBar.loc(root.currentMs)
+                            const n=Math.max(20,Math.floor(rangeBar.span/3.5))
+                            const start=rangeBar.leftX, end=rangeBar.rightX
                             for(let i=0;i<n;i++){
-                                let h=a.length>0?Math.max(3,36*a[Math.floor(a.length*i/n)]):3
-                                c.fillStyle=(width*i/n<=x && root.d.loaded)?"#986afd":"#46434f"
-                                c.fillRect(width*i/n,(height-h)/2,2.3,h)
+                                let h=a.length>0?Math.max(3,34*a[Math.floor(a.length*i/n)]):3
+                                let px=rangeBar.inset+rangeBar.span*i/n
+                                c.fillStyle=(px>=start && px<=x && root.d.loaded)?"#a781ff":"#676370"
+                                c.fillRect(px,(height-h)/2,2.2,h)
                             }
-                            if(root.d.loaded){c.fillStyle="#e4daff";c.fillRect(Math.min(width-2,x),0,2,height)}
+                            if(root.d.loaded){
+                                c.fillStyle="rgba(4,4,8,0.66)"
+                                c.fillRect(rangeBar.inset,0,start-rangeBar.inset,height)
+                                c.fillRect(end,0,width-rangeBar.inset-end,height)
+                                c.fillStyle="#af91ff"
+                                c.fillRect(start-.65,6,1.3,height-12)
+                                c.fillRect(end-.65,6,1.3,height-12)
+                            }
                         }
                     }
+                    component Handle: Rectangle {
+                        required property bool atStart
+                        readonly property real center: atStart?rangeBar.leftX:rangeBar.rightX
+                        readonly property real mid: atStart?rangeBar.inY:rangeBar.outY
+                        visible:root.d.loaded
+                        x:center-width/2; y:mid-height/2
+                        width:rangeBar.closeHandles?20:23;height:width;radius:width/2
+                        color:waveArea.edge===(atStart?1:2)?"#ccbaff":"#9467f5"
+                        border.width:1.2;border.color:"#dbccff"
+                        Accessible.role:Accessible.Slider
+                        Accessible.name:atStart?"Clip start":"Clip end"
+                        Accessible.description:studio.time(atStart?root.d.start:root.d.end)
+                        Rectangle {
+                            anchors.centerIn:parent; width:3;height:10;radius:1.5;color:"#251346"
+                        }
+                    }
+                    Handle {objectName:"clipIn";atStart:true}
+                    Handle {objectName:"clipOut";atStart:false}
+                    // The playhead is separate from the trim endpoints, including at zero.
+                    Rectangle {
+                        objectName:"playhead"
+                        visible:root.d.loaded;x:rangeBar.loc(root.currentMs)-1
+                        width:2;height:parent.height;color:"#ffffff"
+                    }
                     MouseArea{
-                        id:waveArea;anchors.fill:parent;enabled:root.d.loaded
+                        id:waveArea;objectName:"waveArea";anchors.fill:parent
+                        enabled:root.d.loaded&&!studio.busy;preventStealing:true;hoverEnabled:true
+                        property int edge:0
                         property bool resume:false
-                        cursorShape:Qt.PointingHandCursor
-                        function go(pos){studio.seek(Math.round(pos/width*root.d.duration))}
-                        onPressed:function(m){resume=studio.playing;if(resume)studio.pause();go(m.x)}
-                        onPositionChanged:function(m){if(pressed)go(m.x)}
-                        onReleased:function(m){go(m.x);if(resume&&studio.position<root.d.duration)studio.toggle()}
+                        property real offsetX:0
+                        property real heldX:0
+                        property bool dragged:false
+                        function hit(mx,my) {
+                            const l=Math.hypot(mx-rangeBar.leftX,my-rangeBar.inY)
+                            const r=Math.hypot(mx-rangeBar.rightX,my-rangeBar.outY)
+                            if(Math.min(l,r)>16)return 0
+                            return l<r?1:2
+                        }
+                        cursorShape:edge||hit(mouseX,mouseY)?Qt.SizeHorCursor:Qt.PointingHandCursor
+                        function moveTo(pos) {
+                            let ms=rangeBar.sourceAt(pos-offsetX)
+                            const gap=Math.min(50,root.d.total)
+                            if(edge===1)studio.trim(Math.min(ms,root.d.end-gap),root.d.end)
+                            else if(edge===2)studio.trim(root.d.start,Math.max(ms,root.d.start+gap))
+                            else studio.seek(ms-root.d.start)
+                        }
+                        onPressed:function(m) {
+                            root.contentItem.forceActiveFocus()
+                            resume=studio.playing
+                            if(resume)studio.pause()
+                            heldX=m.x;dragged=false
+                            edge=hit(m.x,m.y)
+                            offsetX=edge===0?0:m.x-(edge===1?rangeBar.leftX:rangeBar.rightX)
+                            if(!edge)moveTo(m.x)
+                        }
+                        onPositionChanged:function(m) {
+                            if(!pressed)return
+                            if(m.x!==heldX)dragged=true
+                            if(!edge||dragged)moveTo(m.x)
+                        }
+                        onReleased:function(m) {
+                            if(!edge||dragged||m.x!==heldX)moveTo(m.x)
+                            edge=0
+                            if(resume&&studio.position<root.d.duration)studio.toggle()
+                        }
+                        onCanceled:{edge=0;resume=false}
                     }
                 }
                 Rectangle{implicitHeight:30;implicitWidth:1;color:root.edge}
@@ -778,7 +868,7 @@ ApplicationWindow {
                     Txt{text:root.compact?"1080 × 1920":"1080 × 1920   ·   60 FPS";font.weight:Font.Medium;font.pixelSize:12}
                     Txt{text:root.compact?"60 FPS · MP4":"MP4   /   H.264   /   AAC";font.pixelSize:11;color:root.faint}
                 }
-                Btn{visible:!root.compact;glyph:"folder";hint:"Папка экспорта";onClicked:folderDialog.open();flatLook:true}
+                Btn{visible:!root.compact;glyph:"folder";hint:"Export folder";onClicked:folderDialog.open();flatLook:true}
             }
         }
     }
@@ -791,9 +881,9 @@ ApplicationWindow {
             anchors.fill:parent;anchors.margins:16;spacing:12
             RowLayout{
                 Layout.fillWidth:true
-                Head{text:"Оформление";Layout.fillWidth:true}
-                Btn{glyph:"reset";flatLook:true;hint:"Сбросить параметры";implicitHeight:28;onClicked:studio.resetStyle()}
-                Btn{objectName:"appearanceToggle";glyph:root.controlsCollapsed?"down":"up";flatLook:true;hint:"Свернуть или развернуть эффекты";implicitHeight:28;onClicked:root.controlsCollapsed=!root.controlsCollapsed}
+                Head{text:"Appearance";Layout.fillWidth:true}
+                Btn{glyph:"reset";flatLook:true;hint:"Reset appearance";implicitHeight:28;onClicked:studio.resetStyle()}
+                Btn{objectName:"appearanceToggle";glyph:root.controlsCollapsed?"down":"up";flatLook:true;hint:"Show or hide effects";implicitHeight:28;onClicked:root.controlsCollapsed=!root.controlsCollapsed}
             }
             Divider{}
             Flickable{
@@ -807,53 +897,53 @@ ApplicationWindow {
                     visible:!root.controlsCollapsed
                     RowLayout{
                         Layout.fillWidth:true;spacing:8
-                        Txt{text:"Шаблон";font.pixelSize:13;Layout.preferredWidth:61;color:root.dim}
+                        Txt{text:"Template";font.pixelSize:13;Layout.preferredWidth:61;color:root.dim}
                         LookPicker{
                             id:templatePicker;objectName:"templatePicker";field:"template"
-                            Accessible.name:"Шаблон видео"
-                            ids:["terminal","highlight","timeline"]
-                            labels:["Терминал","Подсветка","Таймлайн"]
+                            Accessible.name:"Video template"
+                            ids:studio.templateIds
+                            labels:["Terminal","Highlight","Timeline","Orbit","Stack","Pulse","Split","Ribbon","Echo","Meter"]
                         }
                     }
                     RowLayout{
                         Layout.fillWidth:true;spacing:8
-                        Txt{text:"Палитра";font.pixelSize:13;Layout.preferredWidth:61;color:root.dim}
+                        Txt{text:"Palette";font.pixelSize:13;Layout.preferredWidth:61;color:root.dim}
                         LookPicker{
                             id:palettePicker;objectName:"palettePicker";field:"palette"
-                            Accessible.name:"Палитра видео"
-                            ids:["coal","graphite","wine","violet","blood"]
-                            labels:["Уголь","Графит","Тёмный бордо","Тёмный фиолетовый","Красный"]
+                            Accessible.name:"Video palette"
+                            ids:studio.paletteIds
+                            labels:["Charcoal","Graphite","Dark Burgundy","Dark Violet","Classic Red","Lagoon","Ember","Cobalt","Rose","Lime"]
                         }
                     }
                     Divider{}
-                    Cap{text:root.d.style["template"]==="terminal"?"ТЕКСТ И КУРСОР":"ТЕКСТ"}
-                    Meter{label:"Размер текста";key:"size";lower:65;upper:140}
-                    Meter{visible:root.d.style["template"]==="terminal";label:"Скорость печати";key:"speed";lower:50;upper:180}
+                    Cap{text:root.d.style["template"]==="terminal"?"TEXT AND CURSOR":"TEXT"}
+                    Meter{label:"Text size";key:"size";lower:65;upper:140}
+                    Meter{visible:root.d.style["template"]==="terminal";label:"Typing speed";key:"speed";lower:50;upper:180}
                     Divider{}
-                    Cap{text:"СВЕТ И ДВИЖЕНИЕ"}
-                    Meter{label:"Свечение";key:"glow"}
-                    Meter{label:"Реакция на бас";key:"bass"}
-                    Meter{label:"Движение камеры";key:"motion"}
-                    Meter{label:"Частицы";key:"particles";upper:150;units:""}
+                    Cap{text:"LIGHT AND MOTION"}
+                    Meter{label:"Glow";key:"glow"}
+                    Meter{label:"Bass response";key:"bass"}
+                    Meter{label:"Camera motion";key:"motion"}
+                    Meter{label:"Particles";key:"particles";upper:150;units:""}
                     Divider{}
-                    Cap{text:"БЕЗОПАСНАЯ ЗОНА"}
-                    Meter{label:"Отступ справа";key:"right";lower:5;upper:30}
-                    Meter{label:"Отступ снизу";key:"bottom";lower:10;upper:32}
-                    Check{text:"Показать рамку на сцене";checked:root.bounds;onToggled:root.bounds=checked}
+                    Cap{text:"SAFE AREA"}
+                    Meter{label:"Right margin";key:"right";lower:5;upper:30}
+                    Meter{label:"Bottom margin";key:"bottom";lower:10;upper:32}
+                    Check{text:"Show guides in preview";checked:root.bounds;onToggled:root.bounds=checked}
                 }
             }
             Divider{visible:!root.controlsCollapsed}
             RowLayout{
                 Layout.fillWidth:true
-                Head{text:"Звук";Layout.fillWidth:true}
-                CodeText{visible:root.soundCollapsed;text:String(root.d.outputGainDb).replace("-","−")+" дБ";color:root.dim}
-                Btn{objectName:"soundToggle";glyph:root.soundCollapsed?"down":"up";flatLook:true;hint:"Свернуть или развернуть звук";implicitHeight:28;onClicked:root.soundCollapsed=!root.soundCollapsed}
+                Head{text:"Audio";Layout.fillWidth:true}
+                CodeText{visible:root.soundCollapsed;text:String(root.d.outputGainDb).replace("-","−")+" dB";color:root.dim}
+                Btn{objectName:"soundToggle";glyph:root.soundCollapsed?"down":"up";flatLook:true;hint:"Show or hide audio settings";implicitHeight:28;onClicked:root.soundCollapsed=!root.soundCollapsed}
             }
             ColumnLayout{
                 Layout.fillWidth:true
                 visible:!root.soundCollapsed;spacing:7
-                Meter{label:"Громкость в MP4";key:"outputGainDb";lower:-18;upper:0;units:" дБ"}
-                Meter{label:"Громкость просмотра";key:"previewVolume";lower:0;upper:100}
+                Meter{label:"MP4 volume";key:"outputGainDb";lower:-18;upper:0;units:" dB"}
+                Meter{label:"Preview volume";key:"previewVolume";lower:0;upper:100}
                 Txt{
                     text:studio.audioLabel;Layout.fillWidth:true;Layout.minimumWidth:0;color:root.dim;font.pixelSize:11
                     ToolTip.visible:audioHover.hovered;ToolTip.text:studio.audioLabel
@@ -867,7 +957,7 @@ ApplicationWindow {
                     anchors.fill:parent;anchors.leftMargin:12;anchors.rightMargin:12;spacing:8
                     Rectangle{implicitWidth:7;implicitHeight:7;radius:4;color:root.d.model.indexOf("Whisper")===0?"#79dbbc":"#efb576"}
                     Txt{text:root.d.model;font.pixelSize:12;color:root.dim;Layout.fillWidth:true}
-                    Btn{flatLook:true;glyph:"dots";hint:"Модель и кэш";onClicked:options.open()}
+                    Btn{flatLook:true;glyph:"dots";hint:"Model and cache";onClicked:options.open()}
                 }
             }
         }
@@ -879,80 +969,88 @@ ApplicationWindow {
     }
 
     FileDialog{
-        id:openDialog;title:"Открыть проект или трек"
-        nameFilters:["Проекты и аудио (*.clsproj *.mp3 *.wav)","Проект (*.clsproj)","Музыка (*.mp3 *.wav)"]
+        options:FileDialog.DontUseNativeDialog
+        id:openDialog;title:"Open a project or track"
+        nameFilters:["Projects and audio (*.studio *.clsproj *.mp3 *.wav)","Projects (*.studio *.clsproj)","Music (*.mp3 *.wav)"]
         onAccepted:root.openLocal(selectedFile)
     }
     FileDialog{
-        id:trackDialog;title:"Выбрать трек";nameFilters:["Аудио (*.mp3 *.wav)"]
+        options:FileDialog.DontUseNativeDialog
+        id:trackDialog;title:"Choose a track";nameFilters:["Audio (*.mp3 *.wav)"]
         onAccepted:root.openLocal(selectedFile)
     }
     FileDialog{
-        id:subDialog;title:"Добавить субтитры";nameFilters:["Субтитры (*.srt *.lrc)"]
+        options:FileDialog.DontUseNativeDialog
+        id:subDialog;title:"Import subtitles";nameFilters:["Subtitles (*.srt *.lrc)"]
         onAccepted:root.openLocal(selectedFile)
     }
     FileDialog{
-        id:saveDialog;title:"Сохранить проект";fileMode:FileDialog.SaveFile
-        nameFilters:["Echo Labs Studio (*.clsproj)"];defaultSuffix:"clsproj"
+        options:FileDialog.DontUseNativeDialog
+        id:saveDialog;title:"Save project";fileMode:FileDialog.SaveFile
+        nameFilters:["Echo Labs Studio (*.studio)"];defaultSuffix:"studio"
         onAccepted:{if(studio.save(selectedFile.toString())&&root.afterSave)root.switchFile();root.afterSave=false}
         onRejected:root.afterSave=false
     }
     FileDialog{
-        id:movieDialog;title:"Сохранить копию";fileMode:FileDialog.SaveFile
-        nameFilters:["Видео MP4 (*.mp4)"];defaultSuffix:"mp4"
+        options:FileDialog.DontUseNativeDialog
+        id:movieDialog;title:"Save a copy";fileMode:FileDialog.SaveFile
+        nameFilters:["MP4 video (*.mp4)"];defaultSuffix:"mp4"
         onAccepted:studio.copyOutput(selectedFile.toString())
     }
     FileDialog{
-        id:modelDialog;title:"Выберите многоязычную модель Whisper";nameFilters:["Модель Whisper (*.bin)"]
+        options:FileDialog.DontUseNativeDialog
+        id:modelDialog;title:"Choose a multilingual Whisper model";nameFilters:["Whisper model (*.bin)"]
         onAccepted:studio.install(selectedFile.toString())
     }
     FileDialog{
-        id:audioDialog;title:"Найти исходную запись";nameFilters:["Музыка (*.mp3 *.wav)"]
+        options:FileDialog.DontUseNativeDialog
+        id:audioDialog;title:"Locate the original recording";nameFilters:["Music (*.mp3 *.wav)"]
         onAccepted:studio.relink(selectedFile.toString())
     }
     FolderDialog{
-        id:folderDialog;title:"Куда сохранять видео"
+        options:FolderDialog.DontUseNativeDialog
+        id:folderDialog;title:"Choose export folder"
         onAccepted:studio.setFolder(selectedFolder.toString())
     }
     Sheet{
         id:metadata
         contentItem:ColumnLayout{
             spacing:12
-            SheetTitle{title:"Данные трека";sheet:metadata}
-            Txt{text:"Название";color:root.dim}
+            SheetTitle{title:"Track details";sheet:metadata}
+            Txt{text:"Title";color:root.dim}
             Input{id:nameField;Layout.fillWidth:true;maximumLength:256}
-            Txt{text:"Исполнитель";color:root.dim}
+            Txt{text:"Artist";color:root.dim}
             Input{id:artistField;Layout.fillWidth:true;maximumLength:256}
             Notes{text:root.d.file}
-            Btn{text:"Применить";primary:true;Layout.alignment:Qt.AlignRight;onClicked:{studio.setTag(nameField.text,artistField.text);metadata.close()}}
+            Btn{text:"Apply";primary:true;Layout.alignment:Qt.AlignRight;onClicked:{studio.setTag(nameField.text,artistField.text);metadata.close()}}
         }
     }
     Sheet{
         id:options;size:478
         contentItem:ColumnLayout{
             spacing:14
-            SheetTitle{title:"Проект и настройки";sheet:options}
+            SheetTitle{title:"Project and settings";sheet:options}
             RowLayout{
                 Layout.fillWidth:true
-                Btn{text:"Открыть";glyph:"folder";Layout.fillWidth:true;onClicked:{options.close();openDialog.open()}}
-                Btn{text:"Сохранить как…";glyph:"save";enabled:root.d.loaded;Layout.fillWidth:true;onClicked:{options.close();root.saveFile(true,false)}}
+                Btn{text:"Open";glyph:"folder";Layout.fillWidth:true;onClicked:{options.close();openDialog.open()}}
+                Btn{text:"Save as…";glyph:"save";enabled:root.d.loaded;Layout.fillWidth:true;onClicked:{options.close();root.saveFile(true,false)}}
             }
             Divider{}
-            Cap{text:"ЭКСПОРТ"}
+            Cap{text:"EXPORT"}
             Notes{text:root.d.folder;wrapMode:Text.WrapAnywhere;maximumLineCount:3;elide:Text.ElideMiddle}
-            Btn{text:"Выбрать папку";glyph:"folder";onClicked:{options.close();folderDialog.open()}}
+            Btn{text:"Choose folder";glyph:"folder";onClicked:{options.close();folderDialog.open()}}
             Divider{}
-            Cap{text:"ЛОКАЛЬНОЕ РАСПОЗНАВАНИЕ"}
-            Notes{text:root.d.model+". Поддерживаются многоязычные модели Base и Small в формате Q5_1. Музыка и текст остаются на компьютере."}
+            Cap{text:"LOCAL TRANSCRIPTION"}
+            Notes{text:root.d.model+". Multilingual Base and Small models in Q5_1 format are supported. Audio and lyrics stay on your computer."}
             RowLayout{
-                Btn{text:"Импорт модели";onClicked:{options.close();modelDialog.open()}}
-                Btn{text:"Очистить кэш";onClicked:{studio.clearCache();options.close()}}
+                Btn{text:"Import model";onClicked:{options.close();modelDialog.open()}}
+                Btn{text:"Clear cache";onClicked:{studio.clearCache();options.close()}}
             }
             Btn{
                 objectName:"checkUpdatesButton"
                 visible:studio.updatesEnabled;enabled:studio.updatesEnabled&&!studio.checkingUpdates&&!studio.busy
                 Layout.fillWidth:true
-                text:studio.checkingUpdates?"Проверка…":"Проверить обновления"
+                text:studio.checkingUpdates?"Checking…":"Check for updates"
                 onClicked:{options.close();studio.checkUpdates()}
             }
         }
@@ -962,9 +1060,9 @@ ApplicationWindow {
         property string releaseVersion:""
         contentItem:ColumnLayout{
             spacing:16
-            SheetTitle{title:"Доступна версия "+updateSheet.releaseVersion;sheet:updateSheet}
-            Notes{text:"Ссылка откроется в браузере. Распакуйте ZIP вручную. Текущая версия останется на месте."}
-            Btn{primary:true;Layout.fillWidth:true;text:"Скачать ZIP для Windows x64";onClicked:{studio.openUpdate();updateSheet.close()}}
+            SheetTitle{title:"New version available · "+updateSheet.releaseVersion;sheet:updateSheet}
+            Notes{text:"Open the link in your browser and extract the ZIP manually. The current version will stay in place."}
+            Btn{primary:true;Layout.fillWidth:true;text:"Download Windows x64 ZIP";onClicked:{studio.openUpdate();updateSheet.close()}}
         }
     }
     Sheet{
@@ -978,7 +1076,7 @@ ApplicationWindow {
             }
             RowLayout{
                 CodeText{text:studio.progress+"%";color:root.lilac;Layout.fillWidth:true}
-                Btn{id:cancelButton;objectName:"cancelButton";text:"Отменить";onClicked:studio.cancel()}
+                Btn{id:cancelButton;objectName:"cancelButton";text:"Cancel";onClicked:studio.cancel()}
             }
         }
     }
@@ -986,12 +1084,12 @@ ApplicationWindow {
         id:originSheet;objectName:"originSheet"
         contentItem:ColumnLayout{
             spacing:14
-            SheetTitle{title:"Откуда считаются метки";sheet:originSheet}
-            Notes{text:"Время от клипа будет сдвинуто на "+studio.time(root.d.start)+". Момент начала песни всегда равен нулю."}
-            Check{text:"Заменить и закреплённые строки";checked:root.replaceLocked;onToggled:root.replaceLocked=checked}
+            SheetTitle{title:"Subtitle timing";sheet:originSheet}
+            Notes{text:"Clip times will be offset by "+studio.time(root.d.start)+". Track times start at zero."}
+            Check{text:"Replace locked lines too";checked:root.replaceLocked;onToggled:root.replaceLocked=checked}
             RowLayout{
-                Btn{text:"От начала песни";primary:true;Layout.fillWidth:true;onClicked:if(studio.importFile(root.subs,false,root.replaceLocked))originSheet.close()}
-                Btn{id:importAtClip;objectName:"importAtClip";text:"От начала клипа";Layout.fillWidth:true;onClicked:if(studio.importFile(root.subs,true,root.replaceLocked))originSheet.close()}
+                Btn{text:"From track start";primary:true;Layout.fillWidth:true;onClicked:if(studio.importFile(root.subs,false,root.replaceLocked))originSheet.close()}
+                Btn{id:importAtClip;objectName:"importAtClip";text:"From clip start";Layout.fillWidth:true;onClicked:if(studio.importFile(root.subs,true,root.replaceLocked))originSheet.close()}
             }
         }
     }
@@ -999,46 +1097,46 @@ ApplicationWindow {
         id:pasteSheet;size:510
         contentItem:ColumnLayout{
             spacing:13
-            SheetTitle{title:"Вставить текст";sheet:pasteSheet}
-            Notes{text:"Одна фраза на строку. Программа сопоставит слова с распознанными или распределит их по фрагменту."}
+            SheetTitle{title:"Paste lyrics";sheet:pasteSheet}
+            Notes{text:"Enter one phrase per line. Words are matched to the transcript or spread across the clip."}
             ScrollView{
                 id:pasteScroll;Layout.fillWidth:true;Layout.preferredHeight:Math.min(218,root.height*.36);clip:true
                 TextArea{
-                    id:pasteBox;placeholderText:"Введите или вставьте слова…"
+                    id:pasteBox;placeholderText:"Type or paste lyrics…"
                     selectByMouse:true;wrapMode:TextEdit.Wrap;color:root.fg
                     padding:13;font.pixelSize:14
                     background:Rectangle{color:"#1c1c22";radius:8;border.color:"#3a3645"}
                 }
             }
-            Check{text:"Заменить и закреплённые строки";checked:root.replaceLocked;onToggled:root.replaceLocked=checked}
-            Btn{primary:true;text:"Добавить текст";Layout.alignment:Qt.AlignRight;onClicked:if(studio.paste(pasteBox.text,root.replaceLocked))pasteSheet.close()}
+            Check{text:"Replace locked lines too";checked:root.replaceLocked;onToggled:root.replaceLocked=checked}
+            Btn{primary:true;text:"Add lyrics";Layout.alignment:Qt.AlignRight;onClicked:if(studio.paste(pasteBox.text,root.replaceLocked))pasteSheet.close()}
         }
     }
     Sheet{
         id:editSheet;objectName:"editSheet";size:526
         contentItem:ColumnLayout{
             spacing:12
-            SheetTitle{title:root.editIndex<0?"Новая строка":root.wordIndex<0?"Изменить строку":"Изменить слово";sheet:editSheet}
-            Input{id:lineText;objectName:"lineField";Layout.fillWidth:true;maximumLength:1500;placeholderText:"Текст строки";onAccepted:root.editApply()}
+            SheetTitle{title:root.editIndex<0?"New line":root.wordIndex<0?"Edit line":"Edit word";sheet:editSheet}
+            Input{id:lineText;objectName:"lineField";Layout.fillWidth:true;maximumLength:1500;placeholderText:"Lyrics";onAccepted:root.editApply()}
             RowLayout{
                 Layout.fillWidth:true
                 ColumnLayout{
-                    Txt{text:"Начало в песне";color:root.dim}
+                    Txt{text:"Start in track";color:root.dim}
                     ClockInput{id:fromField;objectName:"fromField";Layout.fillWidth:true}
                 }
                 ColumnLayout{
-                    Txt{text:"Конец в песне";color:root.dim}
+                    Txt{text:"End in track";color:root.dim}
                     ClockInput{id:toField;objectName:"toField";Layout.fillWidth:true}
                 }
             }
-            Cap{visible:root.editIndex>=0;text:"ВЫБЕРИТЕ СЛОВО ДЛЯ ПРАВКИ"}
+            Cap{visible:root.editIndex>=0;text:"SELECT A WORD TO EDIT"}
             Flickable{
                 visible:root.editIndex>=0;Layout.fillWidth:true;Layout.preferredHeight:45
                 clip:true;contentHeight:height;contentWidth:chips.width;boundsBehavior:Flickable.StopAtBounds
                 ScrollBar.horizontal:ScrollBar{}
                 Row{
                     id:chips;spacing:6
-                    Btn{text:"Вся строка";selected:root.wordIndex===-1;implicitHeight:34;onClicked:root.setWord(-1)}
+                    Btn{text:"Full line";selected:root.wordIndex===-1;implicitHeight:34;onClicked:root.setWord(-1)}
                     Repeater{
                         model:root.editIndex>=0&&root.editIndex<root.d.lines.length?root.d.lines[root.editIndex].words:[]
                         delegate:Btn {
@@ -1050,16 +1148,16 @@ ApplicationWindow {
                     }
                 }
             }
-            Notes{text:"Исправленный интервал закрепляется и сохраняется при повторном распознавании."}
+            Notes{text:"Edited times are locked and kept when you transcribe again."}
             RowLayout{
-                Btn{visible:root.editIndex>=0;flatLook:true;ink:"#ff8792";text:"Удалить";onClicked:{let i=root.editIndex;editSheet.close();studio.remove(i)}}
+                Btn{visible:root.editIndex>=0;flatLook:true;ink:"#ff8792";text:"Delete";onClicked:{let i=root.editIndex;editSheet.close();studio.remove(i)}}
                 Btn{
                     visible:root.editIndex>=0;flatLook:true;glyph:"lock"
-                    text:root.editIndex>=0&&root.editIndex<root.d.lines.length&&root.d.lines[root.editIndex].locked?"Открепить":"Закрепить"
+                    text:root.editIndex>=0&&root.editIndex<root.d.lines.length&&root.d.lines[root.editIndex].locked?"Unlock":"Lock"
                     onClicked:{studio.lock(root.editIndex);editSheet.close()}
                 }
                 Item{Layout.fillWidth:true}
-                Btn{id:applyLine;objectName:"applyLine";text:"Сохранить";primary:true;onClicked:root.editApply()}
+                Btn{id:applyLine;objectName:"applyLine";text:"Save";primary:true;onClicked:root.editApply()}
             }
         }
     }
@@ -1067,30 +1165,30 @@ ApplicationWindow {
         id:voiceSheet;size:488
         contentItem:ColumnLayout{
             spacing:15
-            SheetTitle{title:"Проверьте вокал";sheet:voiceSheet}
+            SheetTitle{title:"Check the vocals";sheet:voiceSheet}
             Notes{text:root.reason}
             RowLayout{
-                Btn{text:"Задать начало";Layout.fillWidth:true;onClicked:{voiceSheet.close();root.sideTab=0;startField.forceActiveFocus();startField.selectAll()}}
-                Btn{text:"Вставить текст";Layout.fillWidth:true;onClicked:{voiceSheet.close();root.pasteOpen()}}
+                Btn{text:"Set start";Layout.fillWidth:true;onClicked:{voiceSheet.close();root.sideTab=0;startField.forceActiveFocus();startField.selectAll()}}
+                Btn{text:"Paste lyrics";Layout.fillWidth:true;onClicked:{voiceSheet.close();root.pasteOpen()}}
             }
             RowLayout{
                 Btn{text:"SRT / LRC";Layout.fillWidth:true;onClicked:{voiceSheet.close();subDialog.open()}}
-                Btn{text:"Создать без слов";Layout.fillWidth:true;primary:true;onClicked:{voiceSheet.close();studio.visual(true);studio.create()}}
+                Btn{text:"Create without lyrics";Layout.fillWidth:true;primary:true;onClicked:{voiceSheet.close();studio.visual(true);studio.create()}}
             }
-            Btn{text:"Выбрать модель Whisper";flatLook:true;onClicked:{voiceSheet.close();modelDialog.open()}}
+            Btn{text:"Choose a Whisper model";flatLook:true;onClicked:{voiceSheet.close();modelDialog.open()}}
         }
     }
     Sheet{
         id:unsaved;size:500
         contentItem:ColumnLayout{
             spacing:15
-            SheetTitle{title:"Сохранить изменения?";sheet:unsaved}
-            Notes{text:"В проекте есть несохранённые правки текста, времени или оформления."}
+            SheetTitle{title:"Save changes?";sheet:unsaved}
+            Notes{text:"Your project has unsaved changes to lyrics, timing or appearance."}
             RowLayout{
-                Btn{text:"Отмена";flatLook:true;onClicked:unsaved.close()}
+                Btn{text:"Cancel";flatLook:true;onClicked:unsaved.close()}
                 Item{Layout.fillWidth:true}
-                Btn{id:discardButton;objectName:"discardButton";text:"Не сохранять";onClicked:{unsaved.close();root.switchFile()}}
-                Btn{text:"Сохранить";primary:true;onClicked:{unsaved.close();root.saveFile(false,true)}}
+                Btn{id:discardButton;objectName:"discardButton";text:"Discard";onClicked:{unsaved.close();root.switchFile()}}
+                Btn{text:"Save";primary:true;onClicked:{unsaved.close();root.saveFile(false,true)}}
             }
         }
     }
@@ -1098,29 +1196,29 @@ ApplicationWindow {
         id:relinkSheet
         contentItem:ColumnLayout{
             spacing:14
-            SheetTitle{title:"Нужна исходная запись";sheet:relinkSheet}
-            Notes{text:"Файл «"+root.reason+"» перемещён или изменился. Выберите запись с тем же содержимым. Проверка выполняется по SHA-256."}
-            Btn{text:"Выбрать файл";glyph:"folder";primary:true;Layout.alignment:Qt.AlignRight;onClicked:{relinkSheet.close();audioDialog.open()}}
+            SheetTitle{title:"Original audio required";sheet:relinkSheet}
+            Notes{text:"The file “"+root.reason+"” was moved or changed. Choose a file with the same contents. It will be verified using SHA-256."}
+            Btn{text:"Choose file";glyph:"folder";primary:true;Layout.alignment:Qt.AlignRight;onClicked:{relinkSheet.close();audioDialog.open()}}
         }
     }
     Sheet{
         id:resultSheet;size:510
         contentItem:ColumnLayout{
             spacing:15
-            SheetTitle{title:"Клип готов";sheet:resultSheet}
+            SheetTitle{title:"Your clip is ready";sheet:resultSheet}
             RowLayout{
                 Glyph{icon:"check";ink:"#7ae3ba"}
-                Txt{text:"Проверены кадры, звук и синхронизация";color:"#96e8c9"}
+                Txt{text:"Video, audio and sync verified";color:"#96e8c9"}
             }
             Notes{text:studio.result;wrapMode:Text.WrapAnywhere;maximumLineCount:4;elide:Text.ElideMiddle}
             CodeText{text:root.resultInfo;color:root.dim;Layout.fillWidth:true}
             RowLayout{
-                Btn{text:"Воспроизвести";glyph:"play";primary:true;Layout.fillWidth:true;onClicked:studio.showOutput(true)}
-                Btn{text:"Показать в папке";glyph:"folder";Layout.fillWidth:true;onClicked:studio.showOutput(false)}
+                Btn{text:"Play";glyph:"play";primary:true;Layout.fillWidth:true;onClicked:studio.showOutput(true)}
+                Btn{text:"Show in folder";glyph:"folder";Layout.fillWidth:true;onClicked:studio.showOutput(false)}
             }
             RowLayout{
-                Btn{text:"Сохранить как…";Layout.fillWidth:true;onClicked:movieDialog.open()}
-                Btn{text:"К правкам";glyph:"edit";Layout.fillWidth:true;onClicked:resultSheet.close()}
+                Btn{text:"Save as…";Layout.fillWidth:true;onClicked:movieDialog.open()}
+                Btn{text:"Back to editor";glyph:"edit";Layout.fillWidth:true;onClicked:resultSheet.close()}
             }
         }
     }

@@ -1,84 +1,79 @@
-# Echo Labs Studio 0.9.2
+# Echo Labs Studio 0.9.3
 
-Для запуска пользователю достаточно распаковать готовый Windows x64 ZIP и открыть CodeLyricsStudio.exe. Описание управления находится в README.txt. Разработка и запуск выполняются локально.
+Echo Labs Studio is a local Windows x64 editor. The GUI is in English. Speech recognition still follows the language selected for each project. See `README.txt` for the local update instructions.
 
-## Сборка из исходников в Windows
+## Windows developer build
 
-Проверочная версия использует Qt 6.8.3 MinGW x64, CMake 3.31.6, Ninja, C++20 и whisper.cpp 1.8.2 с ggml 0.9.4. Исходники C++ для распознавания входят в third_party. Необходимы Qt Base с Qt Network, Qt Declarative, Qt Quick Controls, Qt SVG и Qt Multimedia. Для нативной сборки подойдёт MinGW 13.1 из комплекта Qt. Откройте терминал Qt с этим компилятором и Ninja в PATH. Задайте расположение Qt по месту установки и выполните в папке проекта команды PowerShell.
+Use C++20, CMake 3.31.6, Ninja and the Qt 6.8.3 MinGW x64 kit. Install Qt Base, Qt Declarative, Qt Quick Controls, Qt Multimedia and Qt SVG. Run PowerShell with the Qt MinGW 13.1 toolchain and Ninja on PATH. From the directory containing this file, adjust QT_ROOT and run the following commands.
 
 ```powershell
 $env:QT_ROOT = "C:\Qt\6.8.3\mingw_64"
 $env:Path = "$env:QT_ROOT\bin;$env:Path"
 cmake --preset release
 cmake --build --preset release --parallel 6
+windeployqt --release --qmldir app --compiler-runtime "out/release/Echo Labs Studio.exe"
 ```
 
-Для автономного запуска скопируйте папки tools и models из портативного пакета в out/release рядом с EXE. Для запуска тестов нужны два инструмента из tools. Выполните развёртывание Qt и проверку.
+Provide compatible local `tools/ffmpeg.exe` and `tools/ffprobe.exe` beside the executable. The CPU export path requires libx264, AAC and MP4 support. NVENC is optional. The local models below belong in `models/` beside the executable. Without a model, the editor still supports manual lyrics and subtitle import. Run `ctest --preset release` after staging the runtime. The PowerShell instructions are for native development. The Windows executable was cross-compiled on Linux.
 
-```powershell
-windeployqt --release --qmldir app --compiler-runtime out/release/CodeLyricsStudio.exe
-ctest --preset release
-```
+## Cross-build and local packaging
 
-Готовый ZIP собирался из Linux через MinGW-w64 GCC 14 POSIX, с заголовками и библиотеками Windows Qt 6.8.3 и утилитами moc и rcc из Linux Qt 6.8.2. Нативные команды PowerShell приведены для разработчика и отдельно на Windows не исполнялись. Использованные шаблоны сборки доступны в packaging/mingw.cmake и packaging/cross-package.sh. При кросс-сборке из каталога, содержащего папку EchoLabsStudio, задайте QTW равным каталогу Qt для Windows. В PATH необходимы moc, rcc, Ninja, CMake и x86_64-w64-mingw32-g++-posix.
+For the cross-build, use the Qt 6.8.3 Windows headers and import libraries, Linux Qt 6.8.2 host tools (moc and rcc), x86_64-w64-mingw32 GCC 14 POSIX, binutils, Ninja and CMake. Set QTW to the Windows Qt kit. Run from the directory containing EchoLabsStudio.
 
 ```sh
-cmake -S EchoLabsStudio -B build/win -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$PWD/EchoLabsStudio/packaging/mingw.cmake" -DCLS_QT_INCLUDE="$QTW/include" -DCLS_QT_LIB="$QTW/lib"
-cmake --build build/win -j 5
+cmake -S EchoLabsStudio -B build/win -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_TOOLCHAIN_FILE="$PWD/EchoLabsStudio/packaging/mingw.cmake" \
+  -DCLS_QT_INCLUDE="$QTW/include" -DCLS_QT_LIB="$QTW/lib"
+cmake --build build/win --target CodeLyricsStudio --parallel 4
 bash EchoLabsStudio/packaging/cross-package.sh
+node EchoLabsStudio/tests/verify-update.mjs "build/update/Echo Labs Studio 0.9.3"
 ```
 
-В переменной SDK укажите каталог с распакованным ffmpeg-9.1-essentials_build. Путь к каталогу с тремя моделями задаёт ECHO_MODELS. По умолчанию модели берутся из SDK. Переменная DEB указывает на usr распакованного Debian 13 с MinGW-w64. Для чистой упаковки каталог назначения должен быть пустым. Для Linux с установленным Qt можно использовать cmake -S . -B out/linux -DCMAKE_BUILD_TYPE=Release, cmake --build out/linux и ctest --test-dir out/linux. Требуются FFmpeg и ffprobe в PATH, путь к модели задаётся через CLS_MODEL. Под Windows инструменты загружаются только из соседней папки tools.
+The internal target name and the CodeLyrics/CodeLyricsStudio settings keys retain compatibility. The output filename is **Echo Labs Studio.exe**. The icon in `assets/studio.ico` is embedded in both Qt and Windows resources. The fonts, the QML editor and the shader are inside the executable.
 
-## Компоненты
+The packaging script creates an update for an existing 0.9.2 runtime. It stages the new EXE, instructions, notices, Prepare.cmd and a list of runtime files. It includes no example projects, songs, downloaded tools, models or DLLs. Run Prepare.cmd with the original extracted 0.9.2 folder as its argument. The script only copies the files in runtime.txt into the new directory and refuses to overwrite an existing installation. A second copy of the runtime needs about 504 MiB. Do not redistribute the resulting combined directory without satisfying all third-party requirements.
 
-* Qt 6.8.3, сборка win64_mingw от 20.03.2025. Задействованы qtbase, qtdeclarative, qtsvg, qttranslations, qtmultimedia.
-* FFmpeg и ffprobe 9.1 Essentials, https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip с SHA-256 b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd.
-* whisper.cpp 1.8.2 взят из открытого дистрибутива pywhispercpp 1.4.0, SHA-256 архива b8fdd3c6ee92e6d8890da54a070442a77b15caf5c7ffb5dd8f9c426751ea922f. Используется только движок C/C++. Python не требуется.
-* Whisper Base Q5_1, https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin с SHA-256 422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898.
-* Whisper Small.en Q5_1 для английского, https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en-q5_1.bin с SHA-256 bfdff4894dcb76bbf647d56263ea2a96645423f1669176f4844a1bf8e478ad30.
-* Silero VAD 5.1.2, https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin с SHA-256 29940d98d42b91fbd05ce489f3ecf7c72f0a42f027e4875919a28fb4c04ea2cf.
-* Опциональная Whisper Small Q5_1 устанавливается из локального файла через меню. SHA-256 ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb.
+## Dependency versions and provenance
 
-Тестовый MP3 уже готов. Для примера использована синтетическая русская речь. Скрипт packaging/demo.sh генерирует вариант с eSpeak NG и перезаписывает только тестовый MP3, поэтому запускайте его на отдельной копии. После замены аудио сохраните новый проект с обновлённой контрольной суммой.
+* Qt 6.8.3, win64_mingw, shared. See the LGPLv3 and GPLv3 texts and attribution files in `licenses/`.
+* whisper.cpp 1.8.2 and ggml 0.9.4 are built from the bundled source. See `licenses/Whisper-MIT.txt`. DejaVu Sans Mono is covered by `licenses/DejaVu.txt`.
+* FFmpeg and ffprobe 9.1 Essentials, https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip SHA-256 b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd.
+* whisper.cpp 1.8.2 from pywhispercpp 1.4.0, archive SHA-256 b8fdd3c6ee92e6d8890da54a070442a77b15caf5c7ffb5dd8f9c426751ea922f. Only the native C/C++ engine is linked.
+* Whisper Base Q5_1, https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin SHA-256 422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898.
+* Whisper Small.en Q5_1 for English, https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en-q5_1.bin SHA-256 bfdff4894dcb76bbf647d56263ea2a96645423f1669176f4844a1bf8e478ad30.
+* Silero VAD 5.1.2, https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin SHA-256 29940d98d42b91fbd05ce489f3ecf7c72f0a42f027e4875919a28fb4c04ea2cf.
+* Optional multilingual Whisper Small Q5_1 can be imported from a local file. SHA-256 ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb.
 
-Состав пакета и ограничения описаны в README.txt и licenses/Notices.txt.
+The FFmpeg archive above identifies the separately installed tools in the prior test environment. That build uses static GPLv3 components including x264 and x265. The FFmpeg commit reference alone does not identify all matching dependency sources and build instructions. The update omits this runtime. The third-party notices do not set a license for the application.
 
-## Совместимость
+## Project compatibility
 
-Имя EXE, раздел настроек CodeLyrics/CodeLyricsStudio и схема .clsproj версии 1 сохранены. В scene.palette записывается одно из значений coal, graphite, wine, violet, blood. В scene.template сохраняется terminal, highlight или timeline. Если полей нет, редактор восстанавливает прежний красный «Терминал». Новый звуковой файл получает полный диапазон от нуля, без строк предыдущего проекта. Красный при смене песни сбрасывается на угольный. Остальные варианты оформления сохраняются.
+New projects and Save as use `.studio`. Existing `.clsproj` files open directly. Ctrl+S can save an existing document in place. Both use UTF-8 JSON schema 1 with a relative audio path, a content hash, absolute word and line times, locks, appearance and clip boundaries. A track opens with the full duration selected. The two waveform handles and the Start and Duration fields share those bounds. The playhead and highlighted lyric follow the source time.
 
-Время слов отсчитывается от начала песни. Значок ≈ показывает оценку позиции по длине. Изменение шаблона, палитры или уровня звука сохраняет метки и блокировки. Поле output.gainDb задаёт уровень MP4 и по умолчанию равно 0. Громкость просмотра хранится отдельно в настройках.
+* Template IDs are `terminal`, `highlight`, `timeline`, `orbit`, `stack`, `pulse`, `split`, `ribbon`, `echo` and `meter`.
+* Palette IDs are `coal`, `graphite`, `wine`, `violet`, `blood`, `lagoon`, `ember`, `cobalt`, `rose` and `lime`.
 
-При выборе English используется Small.en. В режиме «Авто» мультиязычная модель определяет язык по участкам с вокалом и при уверенном определении английского переключается на Small.en. Если Small.en отсутствует или повреждена, используется проверенная мультиязычная модель. При установке своей поддерживаемой модели в профиле сохраняется выбор пользователя. Обработка файлов и распознавание локальные.
+Documents predating the appearance fields restore Classic Red and Terminal. The preview and export use the same scene and source-time calculations. Preview gain is separate from `output.gainDb`. The release check remains disabled by default.
 
-Заголовок окна сохраняет системную рамку Windows и команды оболочки. На Windows 10 выбирается атрибут тёмной рамки DWM 19 или 20 с учётом номера сборки. При наличии подходящей функции user32 дополнительно запрашиваются системные тёмные цвета. Атрибуты 35 и 36 для явного выбора RGB используются только начиная со сборки 22000. При неподдерживаемой версии или высокой контрастности цвет контролирует система. Внешний вид заголовка, перетаскивание к краю экрана и Snap требуется оценить в Windows 10 с работающим композитором.
+## Local verification
 
-## Ручная проверка выпусков
-
-В поставляемой 0.9.2 ECHO_CONFIRMED_RELEASE выключен, ECHO_RELEASE_REPOSITORY пуст. Кнопка в меню «…» скрыта. При запуске программы и обработке треков нет проверки обновлений.
-
-Только после первого опубликованного стабильного релиза с проверенным ZIP ответственный за сборку может задать в CMake подтверждённую пару владелец/репозиторий в ECHO_RELEASE_REPOSITORY и включить ECHO_CONFIRMED_RELEASE. Настройки пользователя, файл проекта и переменные при запуске не включают эту функцию.
-
-При включённой сборке «Проверить обновления» запрашивает метаданные последнего стабильного выпуска через HTTPS только по нажатию. Версия имеет формат x.y.z с необязательным префиксом v. Для новой версии проверяются имя, платформа, состояние и точный адрес ZIP в этом же выпуске подтверждённого репозитория. Открытие ссылки в браузере требует ещё одного нажатия. Программа ничего не скачивает и не устанавливает автоматически. Варианты ответов проверяются локальными данными в тесте release без сетевого запроса.
-
-## Сквозная проверка 0.9.2
-
-В Linux нужны C++20, Qt, FFmpeg с фильтром flite, ffprobe и Node.js для отдельных проверок. Установите MODELS в абсолютный путь к папке models из распакованной сборки. Приложение не требует Node.js. Выполните команды из корня исходников, используя чистый каталог qa.
+On Linux, use a C++20 toolchain, Qt 6.8, CMake, FFmpeg with the flite filter, ffprobe and Node.js for developer tests. Set MODELS to the directory containing the three expected model files. Use a fresh output directory. No test audio is bundled.
 
 ```sh
+cmake -S . -B out/linux -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build out/linux --parallel 4
+ctest --test-dir out/linux --output-on-failure
 export CLS_MODEL="$MODELS/ggml-base-q5_1.bin"
 bash tests/known-track.sh qa/fixture
-bash tests/check-looks.sh qa out/linux/CodeLyricsStudio
+bash tests/check-looks.sh qa "out/linux/Echo Labs Studio"
 ```
 
-Сценарий выполняет распознавание полного MP3 и позднего отрывка. Он открывает локальные файлы в окне QML, выбирает варианты оформления, сохраняет проекты, повторно их открывает и вызывает «Создать». Настройки --qa изолированы. Результаты остаются в каталоге qa. Контрольная дорожка состоит из синтетической речи и собственного инструментального сопровождения. Четыре фразы начинаются на 3,450, 8,200, 27,800 и 32,700 секунды. Качество на других записях нужно оценивать отдельно.
-
-Для проверки уже созданных результатов без повторного экспорта запустите команды ниже.
+The appearance test checks all 100 combinations, with save and restore, silent intervals and contrast. The integration suite opens a synthetic English track with four known phrase onsets, checks legacy and new projects, seeks and trims in QML, exercises both lists, verifies a full export and a late interval, and measures gain and synchronization. Ten sample cuts compare decoded frames against the preview and decoded sound against the selected source interval. These checks can be repeated on existing outputs.
 
 ```sh
 node tests/verify-track.mjs qa
 node tests/verify-looks.mjs qa
+node tests/verify-templates.mjs qa/looks
 ```
 
-Первая проверка сопоставляет слова и границы, длительности потоков, формат, уровни звука и наличие текста в кадре. Вторая сравнивает фактическое изображение предпросмотра с соответствующим декодированным кадром MP4 в 15 сочетаниях. Проверяются области строки и волны, сохранность разметки, сдвиг позднего фрагмента и ручная правка. Для сравнения с предыдущей версией дополнительно можно сохранить в qa/legacy контрольный кадр старого проекта через --legacy --sample 4.3 --preview-only и передать путь к его прежнему полному MP4 вторым параметром verify-looks.mjs. Этот дополнительный материал в поставку не входит.
+A Wine run can exercise the Windows executable and software renderer. Native Windows 10 shell behavior, physical sound devices, D3D11 and NVENC require separate tests on the target machine.

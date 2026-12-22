@@ -19,15 +19,15 @@ bool PcmReader::convertible(const QAudioFormat &f){
         (type==QAudioFormat::Int16||type==QAudioFormat::Int32||type==QAudioFormat::Float||type==QAudioFormat::UInt8);
 }
 void PcmReader::open(const QString &path,int startMs,int durationMs,const QAudioFormat &target){
-    if(!convertible(target))throw Error("Формат аудиоустройства не поддерживается.");
+    if(!convertible(target))throw Error("Unsupported audio device format.");
     format=target;file.close();file.setFileName(path);
     if(!file.open(QIODevice::ReadOnly))
-        throw Error("Не удалось открыть временный PCM для прослушивания. Откройте трек заново.");
+        throw Error("Cannot open the temporary PCM for preview. Reopen the track.");
     base=qint64(startMs)*48;sourceFrames=qint64(durationMs)*48;
     if(base<0||base*4>=file.size()||!file.seek(base*4))
-        throw Error("Не удалось перейти к позиции в PCM. Проверьте границы фрагмента.");
+        throw Error("Cannot seek within the PCM. Check the clip range.");
     if(sourceFrames<=0||file.size()-base*4<sourceFrames*4||file.peek(4).size()!=4)
-        throw Error("Ошибка чтения PCM. Временная аудиодорожка неполная. Откройте файл заново.");
+        throw Error("PCM read failed. The temporary audio track is incomplete. Reopen the file.");
     sourcePos=base;produced=0;total=(qint64(durationMs)*format.sampleRate()+999)/1000;
 }
 static void storeSample(char *ptr,QAudioFormat::SampleFormat type,double value){
@@ -46,9 +46,9 @@ QByteArray PcmReader::next(int frames,int volume) {
     const int rate=format.sampleRate(),channels=format.channelCount(),stride=format.bytesPerSample();
     qint64 from=produced*48000/rate;
     qint64 to=qMin(sourceFrames,((produced+n-1)*48000/rate)+2);
-    if(sourcePos!=base+from&&!file.seek((base+from)*4))throw Error("Сбой позиционирования в PCM при прослушивании.");
+    if(sourcePos!=base+from&&!file.seek((base+from)*4))throw Error("PCM seek failed during playback.");
     auto input=file.read((to-from)*4);
-    if(input.size()!=(to-from)*4)throw Error("Не удалось прочитать следующий участок PCM. Откройте трек заново.");
+    if(input.size()!=(to-from)*4)throw Error("Cannot read the next PCM block. Reopen the track.");
     sourcePos=base+to;volume=qBound(0,volume,100);
     if(rate==48000&&channels==2&&format.sampleFormat()==QAudioFormat::Int16&&volume==100){
         produced+=n;input.truncate(n*4);return input;
@@ -86,7 +86,7 @@ struct Playback::Wave {
         WAVEFORMATEX wf{};wf.wFormatTag=WAVE_FORMAT_PCM;wf.nChannels=2;wf.nSamplesPerSec=48000;
         wf.nAvgBytesPerSec=192000;wf.nBlockAlign=4;wf.wBitsPerSample=16;
         auto rc=waveOutOpen(&handle,WAVE_MAPPER,&wf,0,0,CALLBACK_NULL);
-        if(rc!=MMSYSERR_NOERROR){handle=nullptr;throw Error(QString("Резервный аудиовыход Windows недоступен (код %1).").arg(int(rc)));}
+        if(rc!=MMSYSERR_NOERROR){handle=nullptr;throw Error(QString("Windows fallback audio is unavailable (code %1).").arg(int(rc)));}
     }
     int push(PcmReader &pcm,int volume,int length){
         // Refill in playback order even if the UI thread missed a timer tick
@@ -105,7 +105,7 @@ struct Playback::Wave {
             h.lpData=b.data.data();h.dwBufferLength=DWORD(b.data.size());
             if(waveOutPrepareHeader(handle,&h,sizeof(h))!=MMSYSERR_NOERROR||
                waveOutWrite(handle,&h,sizeof(h))!=MMSYSERR_NOERROR)
-                throw Error("Windows не приняла блок звука. Переподключите наушники и повторите.");
+                throw Error("Windows rejected an audio block. Reconnect your headphones and try again.");
             submitted+=h.dwBufferLength;++live;
         }
         if(!live&&pcm.done())return length;
@@ -128,7 +128,7 @@ void Playback::startWave(const QString &path,int start,int ms){
     length=ms;wave=std::make_unique<Wave>();wave->open();watchdog.start();
 #else
     Q_UNUSED(path);Q_UNUSED(start);Q_UNUSED(ms);
-    throw Error("Резервное воспроизведение доступно в Windows.");
+    throw Error("Fallback playback is available on Windows.");
 #endif
 }
 void Playback::startQt(const QAudioDevice &device,const QAudioFormat &fmt,const QString &path,int start,int ms){
@@ -137,7 +137,7 @@ void Playback::startQt(const QAudioDevice &device,const QAudioFormat &fmt,const 
     sink->setBufferSize(fmt.bytesForDuration(140000));
     port=sink->start();
     if(!port||sink->error()==QAudio::OpenError||sink->error()==QAudio::FatalError)
-        throw Error(QString("QAudioSink не смог открыть устройство (код %1).").arg(int(sink->error())));
+        throw Error(QString("QAudioSink could not open the device (code %1).").arg(int(sink->error())));
     watchdog.start();
 }
 int Playback::pump(int volume){
@@ -149,14 +149,14 @@ int Playback::pump(int volume){
     {
         if(!sink||!port||sink->state()==QAudio::StoppedState||
             sink->error()==QAudio::IOError||sink->error()==QAudio::FatalError)
-            throw Error(QString("Аудиоустройство остановилось (код %1).").arg(sink?int(sink->error()):-1));
+            throw Error(QString("Audio device stopped (code %1).").arg(sink?int(sink->error()):-1));
         int bytesPerFrame=format.bytesPerFrame();
         auto free=qMin<qsizetype>(sink->bytesFree(),format.bytesForDuration(160000));
         while(free>=bytesPerFrame){
             if(pending.isEmpty()&&!pcm.done())pending=pcm.next(int(free/bytesPerFrame),volume);
             if(pending.isEmpty())break;
             auto part=port->write(pending.constData(),qMin(pending.size(),free));
-            if(part<0)throw Error("Устройство отклонило поток предпросмотра.");
+            if(part<0)throw Error("The device rejected the preview stream.");
             if(!part)break;
             pending.remove(0,part);written+=part;free-=part;
         }
@@ -170,7 +170,7 @@ int Playback::pump(int volume){
         if(pcm.done()&&pending.isEmpty()&&written&&sink->state()==QAudio::IdleState&&queued<=0)pos=length;
     }
     if(pos>previous){watchdog.restart();previous=pos;}
-    if(watchdog.elapsed()>2200)throw Error("Аудиовыход не принимает данные более двух секунд.");
+    if(watchdog.elapsed()>2200)throw Error("Audio output has stalled for over two seconds.");
     return qBound(0,previous,length);
 }
 }

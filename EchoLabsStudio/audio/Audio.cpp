@@ -10,7 +10,7 @@
 namespace cls {
 static void measure(Audio &a,const Job &job) {
     QFile file(a.mono);
-    if(!file.open(QIODevice::ReadOnly))throw Error("Нет доступа к сигналу для анализа.");
+    if(!file.open(QIODevice::ReadOnly))throw Error("Cannot access audio for analysis.");
     float low=0,env=0,beat=0,pk=0,maxEnergy=.001f,maxBass=.001f;
     while(!file.atEnd()){
         auto buf=file.read(160*2*100);
@@ -45,11 +45,11 @@ Level Audio::at(double ms) const {
     return {a.energy+(b.energy-a.energy)*f,a.bass+(b.bass-a.bass)*f,a.peak+(b.peak-a.peak)*f};
 }
 Track decode(const QString &filename,const Job &job) {
-    job.report("Читаю трек",2);
+    job.report("Reading track",2);
     const QFileInfo fi(filename); const auto fmt=fi.suffix().toLower();
-    if(fmt!="mp3"&&fmt!="wav")throw Error("Нужен файл MP3 или WAV.");
-    if(!fi.isFile()||!fi.isReadable())throw Error("Нет доступа к аудио. Выберите существующий файл.");
-    const auto fail=fmt.toUpper()+" повреждён или не содержит звука. Выберите другую копию файла.";
+    if(fmt!="mp3"&&fmt!="wav")throw Error("Choose an MP3 or WAV file.");
+    if(!fi.isFile()||!fi.isReadable())throw Error("Cannot access audio. Choose an existing file.");
+    const auto fail=fmt.toUpper()+" is damaged or contains no audio. Choose another copy.";
     if(fi.size()<44)throw Error(fail);
     auto a=std::make_shared<Audio>();a->path=fi.absoluteFilePath();
     QStringList input={"-protocol_whitelist","file","-f",fmt,"-i",a->path};
@@ -69,41 +69,41 @@ Track decode(const QString &filename,const Job &job) {
     a->rate=streams.first().toObject()["sample_rate"].toString().toInt();
     a->channels=streams.first().toObject()["channels"].toInt();
     double expected=info.value("duration").toString().toDouble();
-    if(expected>10801)throw Error("Для треков длиннее трёх часов сначала выберите более короткую запись.");
+    if(expected>10801)throw Error("Select a recording up to three hours long.");
     if(a->rate<1||a->channels<1)throw Error(fail);
-    job.report("Проверяю аудиофайл",9);
+    job.report("Checking audio",9);
     a->hash=digest(a->path,job);
     a->dir=std::make_shared<QTemporaryDir>(QDir::tempPath()+"/cls-audio-XXXXXX");
-    if(!a->dir->isValid())throw Error("Не удаётся создать папку временного звука.");
+    if(!a->dir->isValid())throw Error("Cannot create the temporary audio folder.");
     checkSpace(a->dir->path(),qint64(224000*qMax(1.,expected))+4096*1024);
     a->mix=a->dir->filePath("stereo.raw"); a->mono=a->dir->filePath("voice.raw");
     auto pcm=[](const QString &path,QString rate,QString ch){
         return QStringList{"-map","0:a:0","-vn","-sn","-dn","-acodec","pcm_s16le","-f","s16le","-t","10801","-ar",rate,"-ac",ch,path};
     };
-    job.report("Декодирую стерео и готовлю звук для распознавания",23);
+    job.report("Decoding stereo audio and preparing transcription",23);
     // A bad final MPEG packet is recoverable. Do not use -xerror on source media.
     auto result=run("ffmpeg",QStringList{"-nostdin","-hide_banner","-max_error_rate","0.01","-loglevel","error","-y"}
         +input+pcm(a->mix,"48000","2")+pcm(a->mono,"16000","1"),job,600000);
-    if(result.err.contains("No space left"))throw Error("Недостаточно места во временной папке. Освободите место и повторите.");
+    if(result.err.contains("No space left"))throw Error("The temporary folder is full. Free up space and try again.");
     auto stereo=QFileInfo(a->mix).size()/192, mono=QFileInfo(a->mono).size()/32;
     if(result.code||qMin(stereo,mono)<50||std::abs(stereo-mono)>20)throw Error(fail);
     a->ms=int(qMin(stereo,mono));
-    if(a->ms>10800000)throw Error("Выберите запись не длиннее трёх часов.");
+    if(a->ms>10800000)throw Error("Choose a recording no longer than three hours.");
     a->recovered=!result.err.trimmed().isEmpty();
     QFile head(a->path);head.open(QIODevice::ReadOnly);auto header=head.read(256*1024);
     const bool precise=fmt=="wav"||header.contains("Xing")||header.contains("Info")||header.contains("VBRI");
     if(expected>0&&(a->recovered||precise)&&a->ms<expected*980.-350.)
-        throw Error(fmt.toUpper()+" оборван. Удалось прочитать только "+QString::number(a->ms/1000.,'f',1)+" с. Выберите полную копию.");
-    job.report("Анализирую ритм, громкость и бас",81);
+        throw Error(fmt.toUpper()+" is incomplete. Decoded only "+QString::number(a->ms/1000.,'f',1)+" s. Choose a complete copy.");
+    job.report("Analyzing rhythm, volume and bass",81);
     measure(*a,job);
     if(fi.size()!=QFileInfo(filename).size()||fi.lastModified()!=QFileInfo(filename).lastModified())
-        throw Error("Файл изменён во время чтения. Откройте его заново.");
+        throw Error("The file changed while being read. Reopen it.");
     note(QString("decode ms=%1 recovered=%2").arg(a->ms).arg(a->recovered));
     return a;
 }
 QVector<float> samples(const Track &audio,int start,int length) {
     QFile f(audio->mono);
-    if(!f.open(QIODevice::ReadOnly)||!f.seek(qint64(start)*32))throw Error("Не удалось прочитать сигнал для распознавания.");
+    if(!f.open(QIODevice::ReadOnly)||!f.seek(qint64(start)*32))throw Error("Could not read audio for transcription.");
     auto buf=f.read(qint64(length)*32);
     auto s=reinterpret_cast<const qint16*>(buf.constData());
     QVector<float> a(buf.size()/2);
@@ -112,7 +112,7 @@ QVector<float> samples(const Track &audio,int start,int length) {
 }
 double rms(const QString &file,int offset,int length,const Job &job) {
     QFile f(file);
-    if(!f.open(QIODevice::ReadOnly)||!f.seek(qint64(offset)*192))throw Error("Нет доступа к звуковой дорожке для проверки.");
+    if(!f.open(QIODevice::ReadOnly)||!f.seek(qint64(offset)*192))throw Error("Cannot access the audio track for verification.");
     double power=0; qint64 n=0,bytes=qint64(length)*192;
     while(bytes>0&&!f.atEnd()){
         job.check();auto buf=f.read(qMin<qint64>(bytes,131072));
@@ -121,7 +121,7 @@ double rms(const QString &file,int offset,int length,const Job &job) {
         for(int i=0;i<buf.size()/2;++i){double v=samples[i]/32768.;power+=v*v;}
         n+=buf.size()/2;bytes-=buf.size();
     }
-    if(!n||bytes>192*50)throw Error("Звуковая дорожка неполная.");
+    if(!n||bytes>192*50)throw Error("Audio track is incomplete.");
     return std::sqrt(power/n);
 }
 }

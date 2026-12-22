@@ -13,8 +13,8 @@ int main(int argc,char** argv){
         p.clip.set(toMs(args[4]),20000,p.duration(),false);
         p.lines=readSubs(args[2],p.clip.start,p.duration(),p.clip.end());
         QDir dir(args[3]);dir.mkpath(".");
-        saveProject(p,dir.filePath("roundtrip.clsproj"));
-        auto restored=restore(readProject(dir.filePath("roundtrip.clsproj")),p.audio);
+        saveProject(p,dir.filePath("roundtrip.studio"));
+        auto restored=restore(readProject(dir.filePath("roundtrip.studio")),p.audio);
         Scene renderer;auto rows=layout(restored);
         for(int i:{47,156,289,506,617,854,984,1101}){
             renderer.frame(restored,rows,i*1000./60,720).save(dir.filePath(QString("preview-%1.png").arg(i,4,10,QChar('0'))));

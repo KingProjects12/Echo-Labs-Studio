@@ -8,6 +8,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QImage>
+#include <QMouseEvent>
+#include <cmath>
 
 namespace {
 struct Checks : QObject {
@@ -73,7 +75,7 @@ struct Checks : QObject {
                         if(!s->importFile(opt("--subs"),true,false)){finish(38);return;}
                         auto &line=s->project().lines[4];
                         if(!line.locked||line.text!="Исправлено голосом"||line.words[1].begin!=10950){finish(39);return;}
-                        auto path=dir.filePath("journey.clsproj");
+                        auto path=dir.filePath("journey.studio");
                         if(!s->save(path)){finish(40);return;}
                         phase=3;open(path);
                     });
@@ -167,7 +169,7 @@ struct Checks : QObject {
                 set("lineField","text",QString("Тихий сигнал"));
                 set("fromField","text",cls::stamp(row.begin+60));
                 if(!click("applyLine"))return;
-                auto path=dir.filePath("checked.clsproj");
+                auto path=dir.filePath("checked.studio");
                 if(!s->save(path)){finish(46);return;}
                 phase=1;open(path);
             });
@@ -180,6 +182,92 @@ struct Checks : QObject {
         write(QString("restored template=%1 palette=%2").arg(p.style.videoTemplate,p.style.palette));
         if(!good){finish(47);return;}
         if(has("--play-check"))playCheck();else finish(0);
+    }
+    // Drive the visible waveform with window mouse events. All positions are
+    // in source time. The test checks the view, not just the project struct.
+    bool checkRange(){
+        auto area=qobject_cast<QQuickItem*>(control("waveArea"));
+        auto track=control("rangeBar");
+        if(!area||!track)return false;
+        const auto &p=s->project();
+        const auto lines=cls::serializeLines(p.lines);
+        const int total=p.duration();
+        const double a=track->property("inset").toDouble(),span=track->property("span").toDouble();
+        if(total<1500||span<55||p.clip.start||p.clip.length!=total)return false;
+        auto pointer=[&](QEvent::Type type,double x){
+            auto pt=area->mapToScene(QPointF(x,area->height()*.5));
+            QMouseEvent m(type,pt,pt,window->mapToGlobal(pt.toPoint()),
+                type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,
+                type==QEvent::MouseButtonRelease?Qt::NoButton:Qt::LeftButton,Qt::NoModifier);
+            QCoreApplication::sendEvent(window,&m);
+        };
+        auto gesture=[&](double from,double to){
+            pointer(QEvent::MouseButtonPress,a+from*span);
+            if(from!=to)pointer(QEvent::MouseMove,a+to*span);
+            pointer(QEvent::MouseButtonRelease,a+to*span);
+        };
+        auto fieldsAgree=[&](){
+            return control("startField")->property("text").toString()==cls::stamp(p.clip.start)&&
+                   control("lengthField")->property("text").toString()==cls::stamp(p.clip.length);
+        };
+        const int tolerance=int(std::ceil(2*total/span))+1;
+        // Returning a handle to its exact press coordinate must undo the drag.
+        pointer(QEvent::MouseButtonPress,a);
+        pointer(QEvent::MouseMove,a+span*.08);
+        pointer(QEvent::MouseMove,a);
+        pointer(QEvent::MouseButtonRelease,a);
+        write(QString("back to origin start=%1").arg(p.clip.start));
+        if(p.clip.start!=0||p.clip.end()!=total||!fieldsAgree())return false;
+        gesture(.42,.42);
+        const int fixed=s->position();
+        if(qAbs(fixed-int(total*.42))>tolerance)return false;
+        gesture(0,.12);
+        write(QString("trim in=%1 pos=%2 fields=%3").arg(p.clip.start).arg(s->position()).arg(fieldsAgree()));
+        if(qAbs(p.clip.start-int(total*.12))>tolerance||p.clip.end()!=total||
+           p.clip.start+s->position()!=fixed||!fieldsAgree())return false;
+        gesture(1,.82);
+        write(QString("trim out=%1 pos=%2 fields=%3").arg(p.clip.end()).arg(s->position()).arg(fieldsAgree()));
+        if(qAbs(p.clip.end()-int(total*.82))>tolerance||p.clip.start+s->position()!=fixed||
+           p.clip.automatic||!fieldsAgree()||cls::serializeLines(p.lines)!=lines)return false;
+        gesture(.01,.01);if(s->position()!=0)return false;
+        gesture(.99,.99);if(s->position()!=p.clip.length)return false;
+        gesture(.51,.51);
+        if(qAbs(s->position()+p.clip.start-int(total*.51))>tolerance)return false;
+        for(int i=int(p.lines.size())-1;i>=0;--i){
+            int when=(p.lines[i].begin+p.lines[i].end)/2;
+            if(when<p.clip.start||when>=p.clip.end())continue;
+            s->seek(when-p.clip.start);
+            if(window->property("currentLine").toInt()!=i)return false;
+            s->seek(0);s->seek(when-p.clip.start);
+            if(window->property("currentLine").toInt()!=i)return false;
+            write(QString("paused seek source=%1 lyricIndex=%2").arg(when).arg(i));
+            break;
+        }
+        write("two trim handles, independent playhead, synced fields and bounds OK");
+        return true;
+    }
+    bool checkMenu(){
+        const auto &p=s->project();
+        auto oldStyle=p.style;
+        auto lines=cls::serializeLines(p.lines);
+        for(const QString &field:QStringList{"template","palette"}){
+            const auto &ids=field=="template"?cls::Style::templates():cls::Style::palettes();
+            auto widget=control(field=="template"?"templatePicker":"palettePicker");
+            if(!widget||widget->property("count").toInt()!=10||ids.size()!=10)return false;
+            auto apply=[&](int i){
+                if(!QMetaObject::invokeMethod(widget,"activated",Q_ARG(int,i)))return false;
+                return widget->property("currentIndex").toInt()==i&&
+                       p.style.settings().value(field)==ids[i]&&!widget->property("displayText").toString().isEmpty();
+            };
+            for(int i=0;i<ids.size();++i){
+                if(!apply(i))return false;
+                if((field=="palette"&&p.style.videoTemplate!=oldStyle.videoTemplate)||
+                   (field=="template"&&p.style.palette!=oldStyle.palette))return false;
+            }
+            if(!apply(int(ids.indexOf(oldStyle.settings().value(field).toString()))))return false;
+            write(field+" choices: "+ids.join(", "));
+        }
+        return p.style.settings()==oldStyle.settings()&&lines==cls::serializeLines(p.lines);
     }
     cls::Project savedProject;
     bool selectLook(){
@@ -196,8 +284,8 @@ struct Checks : QObject {
             return QMetaObject::invokeMethod(item,"activated",Q_ARG(int,index))&&
                 item->property("currentIndex").toInt()==index;
         };
-        if(has("--template")&&!activate("templatePicker",opt("--template"),{"terminal","highlight","timeline"}))return false;
-        if(has("--palette")&&!activate("palettePicker",opt("--palette"),{"coal","graphite","wine","violet","blood"}))return false;
+        if(has("--template")&&!activate("templatePicker",opt("--template"),cls::Style::templates()))return false;
+        if(has("--palette")&&!activate("palettePicker",opt("--palette"),cls::Style::palettes()))return false;
         write(QString("appearance template=%1 palette=%2 gain=%3").arg(p.style.videoTemplate,p.style.palette).arg(p.outputGainDb));
         return (!has("--palette")||p.style.palette==opt("--palette"))&&
             (!has("--template")||p.style.videoTemplate==opt("--template"))&&text==cls::serializeLines(p.lines)&&
@@ -220,7 +308,11 @@ struct Checks : QObject {
         if(has("--cancel"))QTimer::singleShot(900,this,[this]{click("cancelButton");});
     }
     void startCheck(){
-        write("caption "+captionStatus(window));
+        const auto caption=captionStatus(window);
+        write("caption "+caption);
+#ifdef Q_OS_WIN
+        if(has("--window-check")&&(caption.contains("icons=0/")||caption.endsWith("/0"))){finish(64);return;}
+#endif
         if(!s->updatesEnabled()){
             s->checkUpdates();
             if(s->property("checkingUpdates").toBool()||s->findChild<QNetworkAccessManager*>()){finish(58);return;}
@@ -243,8 +335,10 @@ struct Checks : QObject {
         write(QString("loaded duration=%1 recovered=%2 title=%3 artist=%4 rows=%5 start=%6 length=%7")
             .arg(p.duration()).arg(p.audio->recovered).arg(p.title,p.artist).arg(p.lines.size()).arg(p.clip.start).arg(p.clip.length));
         if(has("--expect-error")){finish(12);return;}
-        if(has("--expect-coal")&&(p.style.palette!="coal"||p.clip.automatic||p.clip.start||p.clip.length!=p.duration())){finish(59);return;}
-        if(has("--legacy")&&(p.style.palette!="blood"||p.style.videoTemplate!="terminal")){finish(60);return;}
+        if(phase==0&&has("--expect-coal")&&(p.style.palette!="coal"||p.clip.automatic||p.clip.start||p.clip.length!=p.duration())){finish(59);return;}
+        if(phase==0&&has("--legacy")&&(p.style.palette!="blood"||p.style.videoTemplate!="terminal")){finish(60);return;}
+        if(phase==0&&has("--menu-check")&&!checkMenu()){finish(62);return;}
+        if(phase==0&&has("--range-check")&&!checkRange()){finish(63);return;}
         if(has("--roundtrip")&&phase==2){
             bool intact=p.style.settings()==savedProject.style.settings()&&
                 p.clip.start==savedProject.clip.start&&p.clip.length==savedProject.clip.length&&
@@ -267,17 +361,17 @@ struct Checks : QObject {
         if(has("--visual"))s->visual(true);
         if(has("--roundtrip")&&phase==0){
             savedProject=p;phase=2;
-            auto path=dir.filePath("appearance.clsproj");
-            if(!s->save(path)){finish(53);return;}
+            auto path=dir.filePath("appearance.studio");
+            if(!s->save(dir.filePath("appearance"))||!QFileInfo::exists(path)){finish(53);return;}
             for(auto key:{"--language","--srt","--start","--length","--visual"})args.removeAll(key);
             open(path);return;
         }
-        if(has("--save-only")){finish(s->save(dir.filePath("saved.clsproj"))?0:49);return;}
+        if(has("--save-only")){finish(s->save(dir.filePath("saved.studio"))?0:49);return;}
         if(has("--correction")){
             auto row=p.lines.value(0);
             if(!s->edit(0,cls::stamp(row.begin),cls::stamp(row.end),"Проверка слова")){finish(15);return;}
             s->style("glow",72);
-            auto projectPath=dir.filePath("edited.clsproj");
+            auto projectPath=dir.filePath("edited.studio");
             if(!s->save(projectPath)){finish(16);return;}
             args.removeAll("--correction");args.removeAll("--srt");
             args<<"--reopened";open(projectPath);return;
@@ -302,7 +396,7 @@ struct Checks : QObject {
         connect(s,&Studio::message,this,[this](QString text,bool error){
             write((error?"ERROR ":"message ")+text);
             if(error)finish(has("--expect-error")?0:18);
-            if(has("--cancel")&&text.startsWith("Отменено"))finish(0);
+            if(has("--cancel")&&text.startsWith("Canceled"))finish(0);
         });
         connect(s,&Studio::needAudio,this,[this](QString name){
             write("missing audio "+name);
@@ -313,7 +407,7 @@ struct Checks : QObject {
         connect(s,&Studio::recognized,this,[this]{
             auto &p=s->project();
             write(QString("recognized rows=%1 language=%2 start=%3 duration=%4").arg(p.lines.size()).arg(p.detected).arg(p.clip.start).arg(p.clip.length));
-            s->save(dir.filePath("auto.clsproj"));
+            s->save(dir.filePath("auto.studio"));
         });
         connect(s,&Studio::loaded,this,[this]{QTimer::singleShot(100,this,[this]{loaded();});});
         connect(s,&Studio::finished,this,[this](QString details){

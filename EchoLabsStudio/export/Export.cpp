@@ -33,18 +33,18 @@ static void encode(const Project &p,const QString &path,bool nv,QString &backend
     if(p.outputGainDb)args+=QStringList{"-af",QString("volume=%1dB").arg(p.outputGainDb)};
     args+=QStringList{"-c:a","aac","-profile:a","aac_low","-b:a","256k","-ar","48000","-ac","2","-movflags","+faststart","-f","mp4",path};
     QProcess proc;startProcess(proc,"ffmpeg",args,job);
-    QString label=nv?"Кодирую видео · NVENC":"Кодирую видео · CPU";
+    QString label=nv?"Encoding video · NVENC":"Encoding video · CPU";
     auto failed=[&](){
         auto reason=proc.readAllStandardError();
-        if(reason.contains("space left"))throw Error("На диске закончилось место. Выберите другую папку.");
-        throw Error("FFmpeg не завершил кодирование. Проверьте свободное место и папку tools.");
+        if(reason.contains("space left"))throw Error("The disk is full. Choose another folder.");
+        throw Error("FFmpeg could not finish encoding. Check free space and the tools folder.");
     };
     try {
         for(int i=0;i<count;++i){
             job.check();
             if(i%6==0||i+1==count)job.report(label+QString("   %1 / %2").arg(i+1).arg(count),4+int(86LL*i/count));
             auto frame=scene.frame(p,rows,i*1000./60.);
-            if(frame.isNull())throw Error("Недостаточно памяти для кадра. Закройте лишние приложения.");
+            if(frame.isNull())throw Error("Not enough memory for a frame. Close other applications.");
             if(i==0)backend=scene.accelerated()?"D3D11":"CPU";
             QElapsedTimer timeout;timeout.start();
             // One frame may be pending in the pipe, and one more in the renderer.
@@ -55,15 +55,15 @@ static void encode(const Project &p,const QString &path,bool nv,QString &backend
             if(proc.state()==QProcess::NotRunning||proc.write(reinterpret_cast<const char*>(frame.constBits()),frame.sizeInBytes())!=frame.sizeInBytes())failed();
         }
         proc.closeWriteChannel();auto result=finishProcess(proc,job,240000);
-        if(result.err.contains("No space left"))throw Error("Освободите место на диске перед экспортом.");
+        if(result.err.contains("No space left"))throw Error("Free up disk space before exporting.");
         if(result.code)failed();
     }catch(...){proc.kill();proc.waitForFinished(4000);throw;}
 }
 Movie inspectMovie(const Project &p,const QString &file,const Job &job) {
-    job.report("Проверяю частоту кадров и синхронизацию",91);
+    job.report("Verifying frame rate and sync",91);
     auto status=run("ffprobe",{"-v","error","-of","json","-show_streams","-protocol_whitelist","file","-i",file},job);
     auto streams=QJsonDocument::fromJson(status.out).object()["streams"].toArray();
-    if(status.code||streams.size()!=2)throw Error("В MP4 нет двух дорожек. Результат отклонён.");
+    if(status.code||streams.size()!=2)throw Error("The MP4 is missing a video or audio track. Export rejected.");
     auto video=streams[0].toObject(),audio=streams[1].toObject();
     Movie movie;
     movie.path=file;
@@ -74,34 +74,34 @@ Movie inspectMovie(const Project &p,const QString &file,const Job &job) {
         video["height"].toInt()!=1920||video["avg_frame_rate"]!="60/1"||video["r_frame_rate"]!="60/1"||
         video["color_space"]!="bt709"||video["color_primaries"]!="bt709"||video["color_transfer"]!="bt709"||
         video["color_range"]!="tv"||movie.frames!=countFrames(p))
-        throw Error("Видео не прошло проверку кадров, разрешения или цвета BT.709.");
+        throw Error("Frame count, resolution or BT.709 color verification failed.");
     if(audio["codec_name"]!="aac"||audio["profile"]!="LC"||audio["channels"].toInt()!=2||audio["sample_rate"]!="48000")
-        throw Error("Звук не соответствует профилю AAC-LC, стерео 48 кГц.");
+        throw Error("The audio is not 48 kHz stereo AAC-LC.");
     double goal=p.clip.length/1000.;
     if(std::abs(movie.audioSeconds-goal)>.05001||std::abs(movie.videoSeconds-goal)>.05001||
        std::abs(movie.audioSeconds-movie.videoSeconds)>.05001||
        std::abs(video["start_time"].toString().toDouble()-audio["start_time"].toString().toDouble())>.05)
-        throw Error("Разница между звуком и видео больше 50 мс. Файл не сохранён.");
-    job.report("Проверяю декодирование и уровень звука",94);
+        throw Error("Audio and video differ by over 50 ms. The file was not saved.");
+    job.report("Checking playback and audio level",94);
     QTemporaryFile sound(p.audio->dir->filePath("check-XXXXXX.pcm"));
-    if(!sound.open())throw Error("Недостаточно места для проверки звука.");
+    if(!sound.open())throw Error("Not enough space to verify the audio.");
     auto temp=sound.fileName();sound.close();
     auto test=run("ffmpeg",{"-nostdin","-v","error","-xerror","-y","-protocol_whitelist","file","-i",file,"-map","0:v:0","-f","null","-",
               "-map","0:a:0","-ar","48000","-ac","2","-f","s16le",temp},job,qMax(180000,p.clip.length*4));
-    if(test.code)throw Error("Файл не прошёл контрольное декодирование.");
+    if(test.code)throw Error("The exported file failed decoding verification.");
     double ref=rms(p.audio->mix,p.clip.start,p.clip.length,job);
     double got=rms(temp,0,p.clip.length,job);
     movie.levelDelta=20*std::log10(qMax(got,.00001)/qMax(ref,.00001));
     if((ref>.0005||got>.0005)&&std::abs(movie.levelDelta-p.outputGainDb)>2.5)
-        throw Error("Громкость отличается от заданного уровня. Экспорт остановлен.");
+        throw Error("The audio differs from the target level. Export stopped.");
     return movie;
 }
 Movie exportClip(const Project &p,const QString &dir,const Job &job){
-    job.report("Подготавливаю экспорт",1);
-    if(!p.audio||p.clip.start<0||p.clip.end()>p.duration()||p.clip.length<=0)throw Error("Сначала выберите фрагмент.");
-    if(!p.visualizer&&!p.hasText())throw Error("Во фрагменте нет строк. Импортируйте текст или включите «Без слов».");
+    job.report("Preparing export",1);
+    if(!p.audio||p.clip.start<0||p.clip.end()>p.duration()||p.clip.length<=0)throw Error("Select a clip first.");
+    if(!p.visualizer&&!p.hasText())throw Error("No lyrics in this range. Import lyrics or select No lyrics.");
     validate(p.lines,p.duration());
-    if(!QDir().mkpath(dir))throw Error("Не удаётся открыть папку экспорта. Выберите другую папку.");
+    if(!QDir().mkpath(dir))throw Error("Cannot open the export folder. Choose another folder.");
     checkSpace(dir,8*1024*1024+qint64(p.clip.length)*1800);
     checkSpace(p.audio->dir->path(),2*1024*1024+qint64(p.clip.length)*192);
     // QTemporaryFile may keep its native handle alive even after close() on Windows.
@@ -111,7 +111,7 @@ Movie exportClip(const Project &p,const QString &dir,const Job &job){
     {
         QFile reserve(tmp);
         if(!reserve.open(QIODevice::WriteOnly|QIODevice::NewOnly))
-            throw Error("Папка недоступна для записи. Выберите другую папку.");
+            throw Error("Cannot write to this folder. Choose another folder.");
     }
     auto cleanup=qScopeGuard([&]{QFile::remove(tmp);});
     bool nv=false;
@@ -121,12 +121,12 @@ Movie exportClip(const Project &p,const QString &dir,const Job &job){
     try{encode(p,tmp,nv,renderer,job);}
     catch(const Error&){
         if(!nv)throw;
-        job.report("NVENC недоступен. Повторяю на процессоре",3);nv=false;
+        job.report("NVENC unavailable. Retrying on the CPU",3);nv=false;
         encode(p,tmp,false,renderer,job);
     }
     auto out=inspectMovie(p,tmp,job);
     out.encoder=nv?"NVENC":"x264";out.renderer=renderer;
-    job.report("Сохраняю проверенный MP4",99);
+    job.report("Saving verified MP4",99);
     out.path=uniquePath(dir,p.title,"mp4");
 #ifdef Q_OS_WIN
     const auto from=QDir::toNativeSeparators(tmp).toStdWString();
@@ -148,11 +148,11 @@ Movie exportClip(const Project &p,const QString &dir,const Job &job){
         // A directory may only support a restricted filename character set.
         auto safeName=uniquePath(dir,"CodeLyrics","mp4");
         if(!QFile::rename(tmp,safeName))
-            throw Error(QString("Не удалось сохранить MP4. Выберите другую папку. Код Windows %1.").arg(error));
+            throw Error(QString("Could not save the MP4. Choose another folder. Windows error %1.").arg(error));
         out.path=safeName;
     }
 #else
-    if(!QFile::rename(tmp,out.path))throw Error("Не удалось сохранить результат. Проверьте права на папку.");
+    if(!QFile::rename(tmp,out.path))throw Error("Could not save the result. Check folder permissions.");
 #endif
     cleanup.dismiss();
     note(QString("export elapsedMs=%1 renderer=%2 encoder=%3 frames=%4 audioDeltaDb=%5").arg(t.elapsed()).arg(renderer).arg(out.encoder).arg(out.frames).arg(out.levelDelta,0,'f',3));

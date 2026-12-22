@@ -4,12 +4,12 @@
 
 ![Terminal types the lyrics as code](docs/artwork/terminal.svg) ![Highlight lights up each word as it is sung](docs/artwork/highlight.svg) ![Timeline pairs the lyrics with an audio waveform](docs/artwork/timeline.svg)
 
-*Three illustrations of the same lyric at 00:08 — “Fold the night into sound.”*
+*Three of the ten templates, illustrated with the same lyric at 00:08 — “Fold the night into sound.”*
 
 ![Five palettes from Charcoal to Classic Red](docs/artwork/palettes.svg)
 
-Pair any template with **Charcoal**, **Graphite**, **Dark Burgundy**, **Dark Violet**, or **Classic Red**.
+Mix **10 video templates** with **10 color palettes**. The strip above shows five of the available colors.
 
-Export the full song or a clip as a **9:16 MP4** at **1080 × 1920** and **60 FPS**.
+Drag the two handles on the waveform to trim a clip. Export the full song or your selection as a **9:16 MP4** at **1080 × 1920** and **60 FPS**.
 
-**Release status** · No public release yet.
+**[Releases](https://github.com/KingProjects12/Echo-Labs-Studio/releases)** · No public release yet.

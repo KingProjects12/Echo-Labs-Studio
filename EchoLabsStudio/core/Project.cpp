@@ -5,9 +5,17 @@
 #include <QRegularExpression>
 #include <cmath>
 namespace cls {
+const QStringList &Style::templates(){
+    static const QStringList ids{"terminal","highlight","timeline","orbit","stack","pulse","split","ribbon","echo","meter"};
+    return ids;
+}
+const QStringList &Style::palettes(){
+    static const QStringList ids{"coal","graphite","wine","violet","blood","lagoon","ember","cobalt","rose","lime"};
+    return ids;
+}
 bool Style::accepts(const QString &name,const QString &id){
-    if(name=="palette")return id=="coal"||id=="graphite"||id=="wine"||id=="violet"||id=="blood";
-    if(name=="template")return id=="terminal"||id=="highlight"||id=="timeline";
+    if(name=="palette")return palettes().contains(id);
+    if(name=="template")return templates().contains(id);
     return false;
 }
 Style Style::forNewTrack()const{
@@ -59,18 +67,18 @@ int toMs(QString t) {
 }
 void validate(const Lines &lines,int duration) {
     int last=0,i=0;
-    if(lines.size()>10000)throw Error("Слишком много строк. Ограничьте файл десятью тысячами строк.");
+    if(lines.size()>10000)throw Error("This file exceeds the limit of 10,000 lines.");
     for(auto &line:lines){
-        QString row=QString("Строка %1. ").arg(++i);
+        QString row=QString("Line %1. ").arg(++i);
         if(line.text.trimmed().isEmpty()||line.text.size()>1500||line.words.isEmpty())
-            throw Error(row+"Введите текст до 1500 символов с буквами или цифрами.");
+            throw Error(row+"Enter up to 1,500 characters including a letter or number.");
         if(line.begin<0||line.end>duration||line.end<=line.begin)
-            throw Error(row+"Проверьте начало и конец в пределах трека.");
-        if(line.begin<last)throw Error(row+"Есть пересечение с предыдущей строкой. Исправьте время.");
+            throw Error(row+"Keep the start and end within the track.");
+        if(line.begin<last)throw Error(row+"This line overlaps the previous one. Check its timing.");
         int pos=line.begin;
         for(auto &w:line.words){
             if(w.begin<pos||w.end<=w.begin||w.end>line.end||w.text.isEmpty()||w.text.size()>1500)
-                throw Error(row+"Время слова выходит за границы фразы либо пересекает соседнее слово.");
+                throw Error(row+"A word falls outside its line or overlaps another word.");
             pos=w.end;
         }
         last=line.end;
@@ -105,9 +113,12 @@ Project fromAudio(Track a,const Style &s) {
     Project p;p.audio=a;p.path=a->path;p.hash=a->hash;p.title=a->title;p.artist=a->artist;
     p.style=s.forNewTrack();p.clip.set(0,a->ms,a->ms,false);return p;
 }
+bool isProjectFile(const QString &path){
+    return path.endsWith(".studio",Qt::CaseInsensitive)||path.endsWith(".clsproj",Qt::CaseInsensitive);
+}
 void saveProject(const Project &p,const QString &file) {
-    if(!p.audio)throw Error("Сначала выберите аудио.");
-    if(!file.endsWith(".clsproj",Qt::CaseInsensitive))throw Error("Сохраните проект с расширением .clsproj.");
+    if(!p.audio)throw Error("Choose an audio file first.");
+    if(!isProjectFile(file))throw Error("Save the project with the .studio extension.");
     validate(p.lines,p.duration());
     auto s=QJsonObject::fromVariantMap(p.style.settings());s["style"]=p.style.palette;
     for(auto key:{"size","glow","motion","speed","bass","right","bottom"})s[key]=s[key].toDouble()/100.;
@@ -120,21 +131,21 @@ void saveProject(const Project &p,const QString &file) {
 }
 Document readProject(const QString &path) {
     QFile f(path);
-    if(!f.open(QIODevice::ReadOnly)||f.size()>32*1024*1024)throw Error("Не удалось прочесть проект.");
+    if(!f.open(QIODevice::ReadOnly)||f.size()>32*1024*1024)throw Error("Could not read the project.");
     auto data=QJsonDocument::fromJson(f.readAll()).object();
     if(data["schemaVersion"].toInt()!=1||!data["lines"].isArray()||data["sha256"].toString().size()!=64)
-        throw Error("Повреждённый проект или неподдерживаемая версия .clsproj.");
+        throw Error("Damaged project or unsupported project version.");
     auto source=QDir::fromNativeSeparators(data["source"].toString());
-    if(source.startsWith("//")||source.contains("://"))throw Error("Для проекта нужен локальный путь к аудиофайлу.");
+    if(source.startsWith("//")||source.contains("://"))throw Error("The project needs a local audio file.");
     return {QFileInfo(path).dir().absoluteFilePath(source),data["sha256"].toString(),data};
 }
 Project restore(const Document &doc,Track audio) {
-    if(audio->hash!=doc.hash)throw Error("Это другая запись. Выберите исходный файл с тем же содержимым.");
+    if(audio->hash!=doc.hash)throw Error("Different recording. Choose the original file with matching contents.");
     Project p=fromAudio(audio);auto data=doc.json;
     p.title=data["title"].toString().left(256);p.artist=data["artist"].toString().left(256);
     p.language=data["language"].toString("auto");p.detected=data["detected"].toString();
     auto s=data["scene"].toObject();
-    // All existing schema-1 projects predate the palette selector and used blood.
+    // Before 0.9.2 these fields were absent. The schema stays compatible.
     if(!s.contains("palette"))s["palette"]="blood";
     if(!s.contains("template"))s["template"]="terminal";
     for(auto key:{"size","glow","motion","speed","bass","right","bottom"})

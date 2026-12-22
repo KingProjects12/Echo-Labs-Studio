@@ -14,8 +14,8 @@ QStringList tokens(const QString &text){
 }
 Line estimated(QString text,int start,int end,QString source,bool lock) {
     auto list=tokens(text); int n=int(list.size());
-    if(text.size()>1500||n==0)throw Error("Нужна фраза с буквами или цифрами, до 1500 символов.");
-    if(start<0||end-start<n)throw Error("Проверьте интервал. Конец должен быть позже начала и вместить все слова.");
+    if(text.size()>1500||n==0)throw Error("Enter a phrase up to 1,500 characters with a letter or number.");
+    if(start<0||end-start<n)throw Error("The end must follow the start and allow time for every word.");
     Line l{text.simplified(),start,end,{},source,lock,false};
     int total=0;
     for(auto &s:list)total+=s.size();
@@ -42,11 +42,11 @@ Line editLine(const Line &old,QString text,int start,int end) {
     return line;
 }
 static QString subtitleText(const QString &path) {
-    QFile file(path);if(!file.open(QIODevice::ReadOnly)||file.size()>4*1024*1024)throw Error("Не удалось открыть субтитры до 4 МБ.");
+    QFile file(path);if(!file.open(QIODevice::ReadOnly)||file.size()>4*1024*1024)throw Error("Cannot open subtitles. Choose a file up to 4 MB.");
     QByteArray data=file.readAll();
     auto encoding=QStringConverter::encodingForData(data).value_or(QStringConverter::Utf8);
     QStringDecoder decode(encoding);QString s=decode(data);
-    if(decode.hasError())throw Error("Не читается кодировка. Сохраните субтитры в UTF-8.");
+    if(decode.hasError())throw Error("Cannot read the encoding. Save subtitles in UTF-8.");
     return s.replace("\r\n","\n").replace('\r','\n').trimmed();
 }
 Lines readSubs(const QString &path,int origin,int duration,int limit) {
@@ -59,11 +59,11 @@ Lines readSubs(const QString &path,int origin,int duration,int limit) {
         for(auto &b:str.split(split,Qt::SkipEmptyParts)){
             auto block=b.trimmed().split('\n');
             if(!block.isEmpty()&&!block[0].contains("-->"))block.removeFirst();
-            if(block.size()<2)throw Error("Неверный блок SRT. Проверьте разрывы строк и таймкоды.");
+            if(block.size()<2)throw Error("Invalid SRT block. Check line breaks and timecodes.");
             auto m=timing.match(block.takeFirst());
             int start=toMs(m.captured(1)),end=toMs(m.captured(2));
-            if(!m.hasMatch()||start<0||end<=start)throw Error("Проверьте начало и конец строки SRT.");
-            if(end+origin>limit)throw Error("Строка SRT выходит за границу. Проверьте, от песни или от клипа считалось время.");
+            if(!m.hasMatch()||start<0||end<=start)throw Error("Check the start and end of the SRT line.");
+            if(end+origin>limit)throw Error("SRT line outside range. Check whether times start at the track or clip.");
             rows.append(estimated(block.join(" ").remove(strip).simplified(),start+origin,end+origin,"srt"));
         }
     }else if(ext=="lrc"){
@@ -79,7 +79,7 @@ Lines readSubs(const QString &path,int origin,int duration,int limit) {
                 auto t=matches.next().captured(1);
                 if(t.count(':')==2)t[t.lastIndexOf(':')]='.';
                 int ms=toMs(t);
-                if(ms<0||ms+origin+adjust<0||ms+origin+adjust>limit)throw Error("Метка LRC вне фрагмента. Проверьте отсчёт времени.");
+                if(ms<0||ms+origin+adjust<0||ms+origin+adjust>limit)throw Error("LRC time outside range. Check the time origin.");
                 tags.append({ms+origin+adjust,content});
             }
         }
@@ -89,8 +89,8 @@ Lines readSubs(const QString &path,int origin,int duration,int limit) {
             int end=i+1<tags.size()?tags[i+1].first:limit;
             rows.append(estimated(tags[i].second,tags[i].first,end,"lrc"));
         }
-    }else throw Error("Выберите файл .srt или .lrc.");
-    if(rows.isEmpty())throw Error("В файле нет строк с таймкодами.");
+    }else throw Error("Choose an .srt or .lrc file.");
+    if(rows.isEmpty())throw Error("This file contains no timed lines.");
     validate(rows,duration);return rows;
 }
 Lines combine(const Lines &old,Lines incoming,int duration,bool ignoreLocks) {
@@ -115,7 +115,7 @@ Lines mergeSpeech(const Lines &old,const Lines &incoming,int start,int end,int d
         if(line.locked||line.begin<start||line.end>end)preserved.append(line);
     result=preserved;int next=0;
     for(const auto &line:incoming){
-        if(line.begin<start||line.end>end)throw Error("Распознанная строка выходит за границы фрагмента.");
+        if(line.begin<start||line.end>end)throw Error("A transcribed line falls outside the clip.");
         while(next<preserved.size()&&preserved[next].end<=line.begin)++next;
         if(next==preserved.size()||preserved[next].begin>=line.end){result.append(line);continue;}
         int cursor=line.begin,word=0;
@@ -146,7 +146,7 @@ Lines mergeSpeech(const Lines &old,const Lines &incoming,int start,int end,int d
 Lines matchText(const QString &text,const Project &project,bool &aligned) {
     QStringList lines;
     for(auto &s:text.split('\n',Qt::SkipEmptyParts))if(!s.trimmed().isEmpty())lines.append(s.simplified());
-    if(lines.isEmpty()||text.size()>100000)throw Error("Вставьте текст до 100 000 знаков. Каждая фраза с новой строки.");
+    if(lines.isEmpty()||text.size()>100000)throw Error("Paste up to 100,000 characters with one phrase per line.");
     auto &clip=project.clip;
     QVector<Word> existing;
     for(auto &l:project.lines)for(auto &w:l.words)if(w.begin>=clip.start&&w.end<=clip.end())existing.append(w);

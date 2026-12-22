@@ -26,15 +26,15 @@ QString tool(const QString &name) {
     if(!QFileInfo::exists(path))path=QStandardPaths::findExecutable(name);
 #endif
     if(path.isEmpty()||!QFileInfo(path).isFile())
-        throw Error("Не найден "+name+". Распакуйте папку tools рядом с приложением.");
+        throw Error("Missing "+name+". Extract the tools folder next to the application.");
     return path;
 }
 QString digest(const QString &path,const Job &job) {
     QFile f(path);
-    if(!f.open(QIODevice::ReadOnly))throw Error("Не удаётся открыть файл. Проверьте путь и права чтения.");
+    if(!f.open(QIODevice::ReadOnly))throw Error("Cannot open the file. Check the path and read permissions.");
     QCryptographicHash h(QCryptographicHash::Sha256);
     while(!f.atEnd()) {
-        job.check();auto b=f.read(1024*1024); if(b.isEmpty())throw Error("Ошибка чтения файла.");
+        job.check();auto b=f.read(1024*1024); if(b.isEmpty())throw Error("File read error.");
         h.addData(b);
     }
     return QString::fromLatin1(h.result().toHex());
@@ -42,12 +42,12 @@ QString digest(const QString &path,const Job &job) {
 void saveAtomic(const QString &path,const QByteArray &bytes) {
     QSaveFile file(path);file.setDirectWriteFallback(false);
     if(!file.open(QIODevice::WriteOnly)||file.write(bytes)!=bytes.size()||!file.commit())
-        throw Error("Запись не удалась. Проверьте свободное место и доступ к папке.");
+        throw Error("Write failed. Check free space and folder access.");
 }
 void checkSpace(const QString &dir,qint64 bytes) {
     QStorageInfo volume(dir);
     if(volume.isValid()&&volume.isReady()&&volume.bytesAvailable()>=0&&volume.bytesAvailable()<bytes)
-        throw Error(QString("Недостаточно места для обработки. Освободите примерно %1 МБ в папке %2.")
+        throw Error(QString("Insufficient space. Free about %1 MB in %2.")
              .arg((bytes+1048575)/1048576).arg(QDir::toNativeSeparators(dir)));
 }
 void note(const QString &line) {
@@ -67,13 +67,13 @@ QString uniquePath(const QString &dir,const QString &title,const QString &ext) {
         QString p=QDir(dir).filePath(name+(n==1?"":QString(" (%1)").arg(n))+"."+ext);
         if(!QFileInfo::exists(p))return p;
     }
-    throw Error("Выберите другую папку или название.");
+    throw Error("Choose a different folder or file name.");
 }
 void startProcess(QProcess &p,const QString &name,const QStringList &args,const Job &job) {
     job.check();p.setProgram(tool(name));p.setArguments(args);
     p.setProcessChannelMode(QProcess::SeparateChannels);
     p.start();
-    if(!p.waitForStarted(10000))throw Error("Не запускается "+name+". Проверьте папку tools.");
+    if(!p.waitForStarted(10000))throw Error("Cannot start "+name+". Check the tools folder.");
 }
 Result finishProcess(QProcess &p,const Job &job,int timeoutMs) {
     QElapsedTimer timer;timer.start();
@@ -83,8 +83,8 @@ Result finishProcess(QProcess &p,const Job &job,int timeoutMs) {
             job.check();p.waitForFinished(60);
             out+=p.readAllStandardOutput();err+=p.readAllStandardError();
             if(out.size()>16*1024*1024||err.size()>4*1024*1024)
-                throw Error("Слишком много ошибок декодирования. Попробуйте другой файл.");
-            if(timer.elapsed()>timeoutMs)throw Error("Истекло время ожидания обработки. Проверьте файл и свободное место.");
+                throw Error("Too many decoding errors. Try another file.");
+            if(timer.elapsed()>timeoutMs)throw Error("Processing timed out. Check the file and available disk space.");
         }
         job.check();
     }catch(...){p.kill();p.waitForFinished(3000);throw;}

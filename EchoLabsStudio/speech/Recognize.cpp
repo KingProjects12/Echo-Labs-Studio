@@ -35,31 +35,31 @@ QString modelPath(QString language){
 QString modelName(QString language){
     auto size=QFileInfo(modelPath(language)).size();
     if(size==190098681)return "Whisper Small.en · CPU";
-    return size==59707625?"Whisper Base · CPU":size==190085487?"Whisper Small · CPU":"Модель недоступна";
+    return size==59707625?"Whisper Base · CPU":size==190085487?"Whisper Small · CPU":"Model unavailable";
 }
 static QString validateModel(const QString &file,const Job &job) {
-    if(!QFileInfo(file).isFile())throw Error("Нет модели Whisper. Импортируйте ggml-base-q5_1.bin или используйте текст и субтитры.");
+    if(!QFileInfo(file).isFile())throw Error("Whisper model missing. Import ggml-base-q5_1.bin or use lyrics or subtitles.");
     auto size=QFileInfo(file).size();
     if(size==190098681&&QFileInfo(file).fileName()=="ggml-small.en-q5_1.bin"&&digest(file,job)==english)return english;
     if(size==59707625||size==190085487){
         QString hash=digest(file,job);
         if(hash==base||hash==small)return hash;
     }
-    throw Error("Модель не прошла проверку SHA-256. Поддерживаются многоязычные ggml-base-q5_1.bin и ggml-small-q5_1.bin.");
+    throw Error("Model failed SHA-256 verification. Use multilingual ggml-base-q5_1.bin or ggml-small-q5_1.bin.");
 }
 QString installModel(const QString &file,const Job &job){
-    job.report("Проверяю модель",30);
+    job.report("Verifying model",30);
     validateModel(file,job);
-    QFile f(file);if(!f.open(QIODevice::ReadOnly))throw Error("Невозможно прочитать модель.");
-    job.report("Сохраняю модель в профиле",75);
+    QFile f(file);if(!f.open(QIODevice::ReadOnly))throw Error("Cannot read the model.");
+    job.report("Saving model to your profile",75);
     auto b=f.readAll();auto hash=QString::fromLatin1(QCryptographicHash::hash(b,QCryptographicHash::Sha256).toHex());
-    if(hash!=base&&hash!=small)throw Error("Ошибка чтения модели. Повторите импорт.");
+    if(hash!=base&&hash!=small)throw Error("Model read error. Import it again.");
     job.check();saveAtomic(homeDir()+"/model.bin",b);return modelName();
 }
 void clearCache() {
     QDir d(cacheDir());
     for(const auto &f:d.entryList({"*.json"},QDir::Files|QDir::NoSymLinks))
-        if(!d.remove(f))throw Error("Не удаётся удалить один из файлов кэша.");
+        if(!d.remove(f))throw Error("Could not delete a cache file.");
 }
 static whisper_model_loader loader(QFile &f){
     whisper_model_loader l{};
@@ -102,7 +102,7 @@ static Map voiceMap(const Project &p,const Job &job,const QString &model) {
     constexpr int hop=32,block=800; // Silero uses 512 samples at 16 kHz.
     QVector<float> probs((stop-start+hop-1)/hop,0);
     for(int k=0;k<probs.size();k+=block){
-        job.report("Ищу вокал и паузы",5+int(22LL*k/qMax(qsizetype(1),probs.size())));
+        job.report("Detecting vocals and pauses",5+int(22LL*k/qMax(qsizetype(1),probs.size())));
         int from=qMax(0,k-24),to=qMin(int(probs.size()),k+block+24);
         int a=start+from*hop;
         auto audio=samples(p.audio,a,qMin(stop-a,(to-from)*hop));
@@ -296,10 +296,10 @@ static Lines segments(whisper_context *ctx,int origin,int limit,int voiceOnset) 
     return rows;
 }
 Speech recognize(const Project &p,const Job &job,bool fresh){
-    if(!p.audio)throw Error("Выберите трек.");
+    if(!p.audio)throw Error("Select a track.");
     static std::once_flag once;
     std::call_once(once,[]{whisper_log_set([](ggml_log_level,const char*,void*){},nullptr);});
-    job.report("Проверяю модель Whisper",2);
+    job.report("Verifying the Whisper model",2);
     QElapsedTimer timer;timer.start();
     auto file=modelPath(p.language);QString hash;
     try{hash=validateModel(file,job);}catch(const Error&){
@@ -308,7 +308,7 @@ Speech recognize(const Project &p,const Job &job,bool fresh){
     }
     auto lang=p.language.toUtf8();
     if(lang.isEmpty())lang="auto";
-    if(lang!="auto"&&whisper_lang_id(lang.constData())<0)throw Error("Выберите поддерживаемый язык.");
+    if(lang!="auto"&&whisper_lang_id(lang.constData())<0)throw Error("Choose a supported language.");
     QString englishFile;
     if(lang=="auto"&&hash==base){
         auto candidate=modelPath("en");
@@ -340,14 +340,14 @@ Speech recognize(const Project &p,const Job &job,bool fresh){
     if(!map.available)map.spans={{origin,stop,true}};
     auto runs=splitLong(p,map.spans,origin,stop);
     if(runs.isEmpty())return {};
-    job.report("Загружаю Whisper на процессор",29);
+    job.report("Loading Whisper on the CPU",29);
     auto cp=whisper_context_default_params();cp.use_gpu=false;
     using Context=std::unique_ptr<whisper_context,decltype(&whisper_free)>;
     auto loadModel=[&](const QString &path){
-        QFile f(path);if(!f.open(QIODevice::ReadOnly))throw Error("Невозможно открыть модель Whisper.");
+        QFile f(path);if(!f.open(QIODevice::ReadOnly))throw Error("Cannot open the Whisper model.");
         auto src=loader(f);
         Context ctx(whisper_init_with_params(&src,cp),whisper_free);
-        if(!ctx)throw Error("Ошибка загрузки Whisper. Проверьте модель или используйте SRT.");
+        if(!ctx)throw Error("Whisper failed to load. Check the model or use SRT.");
         return ctx;
     };
     Context ctx=loadModel(file);
@@ -386,7 +386,7 @@ Speech recognize(const Project &p,const Job &job,bool fresh){
     Progress prog{&job,30,64};
     params.progress_callback=[](whisper_context*,whisper_state*,int n,void *user){
         auto &p=*static_cast<Progress*>(user);
-        if(p.job->progress&&!p.job->flag->load())p.job->progress("Распознаю слова · Whisper",p.base+n*p.span/100);
+        if(p.job->progress&&!p.job->flag->load())p.job->progress("Transcribing words · Whisper",p.base+n*p.span/100);
     };
     params.progress_callback_user_data=&prog;
     Speech result;
@@ -394,7 +394,7 @@ Speech recognize(const Project &p,const Job &job,bool fresh){
         const auto span=runs[i];
         int begin=qMax(origin,span.first-230),end=qMin(stop,span.last+260);
         prog.base=30+int(64LL*i/runs.size());prog.span=qMax(1,int(64/runs.size()));
-        job.report("Распознаю слова · Whisper",prog.base);
+        job.report("Transcribing words · Whisper",prog.base);
         auto signal=samples(p.audio,begin,end-begin);
         focusVoice(signal);
         if(signal.size()<16000)signal.resize(16000);
@@ -402,7 +402,7 @@ Speech recognize(const Project &p,const Job &job,bool fresh){
             qInfo("ASR %d-%d audio %d-%d model=%s",span.first,span.last,begin,end,whisper_is_multilingual(ctx.get())?"multilingual":"small.en");
         params.audio_ctx=qBound(530,(end-begin+4800)/20,1500);
         if(whisper_full(ctx.get(),params,signal.constData(),signal.size())!=0){
-            job.check();throw Error("Whisper не смог разобрать звук. Выберите другой отрывок или импортируйте текст.");
+            job.check();throw Error("Whisper could not transcribe the audio. Choose another clip or import lyrics.");
         }
         job.check();
         auto lines=segments(ctx.get(),begin,span.last,span.first);
@@ -422,7 +422,7 @@ Speech recognize(const Project &p,const Job &job,bool fresh){
         }
     }
     ctx.reset();
-    job.report("Проверяю положение слов",96);
+    job.report("Checking word timing",96);
     if(result.rows.isEmpty())return {};
     validate(result.rows,p.duration());
     result.start=origin;

@@ -1,18 +1,27 @@
-// Run against a freshly extracted x64 update before running Prepare.cmd.
-import {readFileSync, readdirSync} from 'node:fs'
+// Verify a freshly staged autonomous Windows x64 folder.
+import {readFileSync, readdirSync, statSync} from 'node:fs'
+import {createHash} from 'node:crypto'
 import {join} from 'node:path'
 import assert from 'node:assert/strict'
 const dir=process.argv[2]
 assert(dir,'Pass the extracted update folder')
 const exe='Echo Labs Studio.exe'
-assert.deepEqual(readdirSync(dir).sort(),[exe,'Prepare.cmd','README.txt','licenses','runtime.txt'].sort())
+assert(!readdirSync(dir).includes('Prepare.cmd'));assert.equal(readFileSync(join(dir,'build-version.txt'),'utf8').trim(),'0.9.4')
 const notices=readdirSync(join(dir,'licenses'))
 assert(notices.every(s=>s.endsWith('.txt')))
 for(const f of ['Notices.txt','Whisper-MIT.txt','DejaVu.txt','GPL-3.txt','LGPL-3.txt'])assert(notices.includes(f))
 const list=readFileSync(join(dir,'runtime.txt'),'utf8').trim().split(/\r?\n/)
 assert.equal(new Set(list).size,list.length)
-assert(list.every(s=>!s.includes('..')&&!s.includes(':')&&!/[\s&%]/.test(s)&&
-    /^(?:[a-z0-9+_.-]+\.dll|qt\.conf|(?:plugins|qml)\\.+(?:\.dll|\.qml|qmldir)|models\\ggml-[a-z0-9_.-]+\.bin|tools\\(?:ffmpeg|ffprobe)\.exe)$/i.test(s)))
+const hashes=new Map(readFileSync(new URL('../packaging/accepted-runtime.sha256',import.meta.url),'utf8').trim().split(/\r?\n/).map(line=>[line.slice(66),line.slice(0,64)]))
+for(const f of list){
+    assert(!f.includes('..')&&!f.includes(':')&&!f.includes('\\')&&!f.startsWith('/'),f)
+    const path=join(dir,f);assert(statSync(path).isFile(),f)
+    if(f==='EchoSpeech.exe')continue
+    const hash=createHash('sha256').update(readFileSync(path)).digest('hex')
+    assert.equal(hash,hashes.get(f),f)
+}
+const worker=readFileSync(join(dir,'EchoSpeech.exe'))
+const wp=worker.readUInt32LE(0x3c);assert.equal(worker.readUInt32LE(wp),0x4550);assert.equal(worker.readUInt16LE(wp+4),0x8664)
 const data=readFileSync(join(dir,exe))
 const u16=o=>data.readUInt16LE(o),u32=o=>data.readUInt32LE(o)
 const pe=u32(0x3c)
@@ -44,7 +53,7 @@ function visit(o,keys=[]){
 visit(start)
 const images=resources.get(3),group=resources.get(14).get(1)
 const version=[...resources.get(16).values()][0].toString('utf16le')
-for(const [k,v] of Object.entries({OriginalFilename:exe,ProductName:'Echo Labs Studio',FileVersion:'0.9.3',ProductVersion:'0.9.3'})){
+for(const [k,v] of Object.entries({OriginalFilename:exe,ProductName:'Echo Labs Studio',FileVersion:'0.9.4',ProductVersion:'0.9.4'})){
     assert(version.includes(k+'\0'+v+'\0')||version.includes(k+'\0\0'+v+'\0'),k)
 }
 const ico=readFileSync(new URL('../assets/studio.ico',import.meta.url))
@@ -60,4 +69,4 @@ for(const [i,size] of sizes.entries()){
     assert.equal(image.length,length)
     assert(image.equals(ico.subarray(offset,offset+length)))
 }
-console.log(exe,'0.9.3 x64, icon sizes',sizes.join(', '),'and update inventory OK')
+console.log(exe,'0.9.4 x64, icon sizes',sizes.join(', '),'and update inventory OK')

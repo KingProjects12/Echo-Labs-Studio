@@ -340,6 +340,12 @@ static std::optional<Speech> tryVulkanWorker(const Project &p,const QString &mod
     return result;
 }
 #endif
+bool needsTurboCoverage(const Track &audio,int start,int stop,int evidenceMs){
+    if(!audio||audio->levels.isEmpty()||start<0||stop>audio->ms||stop<=start)return false;
+    int length=stop-start;if(length<2500||evidenceMs>=length*0.50)return false;
+    int samples=0,active=0;for(int ms=start;ms<stop;ms+=100){++samples;if(audio->at(ms).energy>.16f)++active;}
+    return samples>0&&active>=samples*.65;
+}
 Lines dropCompressedEchoes(const Lines &rows){
     Lines kept;
     for(int i=0;i<rows.size();){
@@ -387,7 +393,7 @@ Speech recognize(const Project &p,const Job &job,bool fresh){
             }catch(const Error &){note("english model unavailable, using multilingual");}
         }
     }
-    auto key=QString("%1|%2|%3|%4|%5|1.8.2-islands-094-recovery-r1").arg(p.hash,hash+(englishFile.isEmpty()?QString():english),p.language)
+    auto key=QString("%1|%2|%3|%4|%5|1.8.2-islands-094-recovery-r2").arg(p.hash,hash+(englishFile.isEmpty()?QString():english),p.language)
           .arg(p.clip.automatic?-1:p.clip.start).arg(p.clip.length);
     auto cache=cacheDir()+"/"+QString::fromLatin1(QCryptographicHash::hash(key.toUtf8(),QCryptographicHash::Sha256).toHex())+".json";
     QFile saved(cache);
@@ -407,11 +413,18 @@ Speech recognize(const Project &p,const Job &job,bool fresh){
     catch(const Error &){note("Vulkan worker unavailable, using CPU");}
 #endif
     auto map=voiceMap(p,job,file);
-    if(map.available&&map.spans.isEmpty())return {};
-    int voice=map.available?map.spans.constFirst().first:p.clip.start;
-    int origin=p.clip.automatic?qMax(0,voice-500):p.clip.start;
-    int stop=qMin(p.duration(),origin+p.clip.length);
-    if(!map.available)map.spans={{origin,stop,true}};
+    const int scanStart=p.clip.automatic?0:p.clip.start;
+    const int scanStop=p.clip.automatic?p.duration():p.clip.end();
+    const auto evidence=map.spans;int evidenceMs=0;
+    for(const auto &span:evidence)evidenceMs+=qMax(0,qMin(scanStop,span.last)-qMax(scanStart,span.first));
+    // Silero is a speech gate, not a singing detector. On a continuous mix with
+    // sparse detections, let Turbo examine the waveform instead of discarding it.
+    const bool wide=hash==turbo&&map.available&&needsTurboCoverage(p.audio,scanStart,scanStop,evidenceMs);
+    if(map.available&&map.spans.isEmpty()&&!wide)return {};
+    int voice=map.available&&!map.spans.isEmpty()?map.spans.constFirst().first:p.clip.start;
+    int origin=p.clip.automatic?(wide?scanStart:qMax(0,voice-500)):p.clip.start;
+    int stop=wide&&p.clip.automatic?scanStop:qMin(p.duration(),origin+p.clip.length);
+    if(!map.available||wide)map.spans={{origin,stop,true}};
     auto runs=splitLong(p,map.spans,origin,stop);
     if(runs.isEmpty())return {};
     auto cp=whisper_context_default_params();cp.use_gpu=false;
@@ -468,10 +481,11 @@ Speech recognize(const Project &p,const Job &job,bool fresh){
         if(p.job->progress&&!p.job->flag->load())p.job->progress("Transcribing words · Whisper",p.base+n*p.span/100);
     };
     params.progress_callback_user_data=&prog;
-    Speech result;
+    Speech result;int targetStop=stop;
     for(int i=0;i<runs.size();++i){
         const auto span=runs[i];
-        int begin=qMax(origin,span.first-230),end=qMin(stop,span.last+260);
+        if(span.first>=targetStop)break;
+        int begin=qMax(origin,span.first-230),end=qMin(targetStop,span.last+260);
         prog.base=30+int(64LL*i/runs.size());prog.span=qMax(1,int(64/runs.size()));
         job.report("Transcribing words · Whisper",prog.base);
         auto signal=samples(p.audio,begin,end-begin);
@@ -484,13 +498,22 @@ Speech recognize(const Project &p,const Job &job,bool fresh){
             job.check();throw Error("Whisper could not transcribe the audio. Choose another clip or import lyrics.");
         }
         job.check();
-        auto lines=segments(ctx.get(),begin,span.last,span.first);
+        auto lines=segments(ctx.get(),begin,qMin(span.last,targetStop),wide?-1:span.first);
         if(!lines.isEmpty()&&result.language.isEmpty()){
             int id=whisper_full_lang_id(ctx.get());if(id>=0)result.language=QString::fromLatin1(whisper_lang_str(id));
             if(lang=="auto"&&!result.language.isEmpty()){lang=result.language.toUtf8();params.language=lang.constData();}
         }
         for(auto &line:lines){
-            if(line.end<=span.first||line.begin>=span.last)continue;
+            if(line.end<=span.first||line.begin>=span.last||line.end>targetStop)continue;
+            if(wide){
+                int overlap=0;for(const auto &v:evidence)overlap+=qMax(0,qMin(v.last,line.end)-qMax(v.first,line.begin));
+                if(overlap<(line.end-line.begin)/4){
+                    double confidence=0;for(const auto &w:line.words)confidence+=w.probability;
+                    if(line.words.isEmpty()||confidence/line.words.size()<.62||(line.end-line.begin)<75*line.words.size())continue;
+                }
+                line.review=true;
+                if(p.clip.automatic&&result.rows.isEmpty()){voice=line.begin;origin=qMax(0,voice-500);targetStop=qMin(p.duration(),origin+p.clip.length);if(line.end>targetStop)continue;}
+            }
             if(line.begin<span.first){
                 if(line.end-span.first<line.words.size())continue;
                 line=estimated(line.text,span.first,line.end,"whisper");

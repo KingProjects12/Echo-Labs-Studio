@@ -55,6 +55,14 @@ int main(int argc,char **argv){
             Speech result{{estimated("Test words",120,290,"whisper")},"en",100,false};
             auto decoded=parseWorkerResult(workerResult(result),1000);CHECK(serializeLines(decoded.rows)==serializeLines(result.rows)&&decoded.start==100&&decoded.language=="en");
             CHECK(rejects([&]{parseWorkerResult(workerResult(result),200);}));
+        }else if(name=="turbo-coverage"){
+            auto a=std::make_shared<Audio>();a->ms=30000;a->levels.fill(Level{.35f,.2f,.4f},3000);
+            CHECK(needsTurboCoverage(a,0,30000,2000));CHECK(needsTurboCoverage(a,0,30000,0));
+            CHECK(!needsTurboCoverage(a,0,30000,20000));
+            a->levels.fill(Level{.01f,0,0},3000);CHECK(!needsTurboCoverage(a,0,30000,0));
+            for(int i=500;i<650;++i)a->levels[i].energy=.4f;
+            CHECK(!needsTurboCoverage(a,0,30000,1500));
+            CHECK(!needsTurboCoverage(a,1000,1000,0));
         }else if(name=="recognition-echo"){
             auto a=estimated("Now we are ready",32752,33531,"whisper"),b=estimated("to go home",33531,34322,"whisper");
             auto c=estimated("Now we are ready",34322,34538,"whisper"),d=estimated("to go home",34538,34672,"whisper");

@@ -23,7 +23,7 @@ Adjust toolchain paths for your installation. `out/release/Echo Labs Studio.exe`
 Extract the already accepted App and Whisper Turbo ZIPs into one reference folder (or use your existing 0.9.4 installation unmodified). The script copies only runtime dependencies from that folder; it verifies each against the reference SHA-256 manifest. It **does not copy either old EXE**. All new binaries come from your own source compilation. This is not the obsolete Prepare.cmd workflow.
 
 ```powershell
-.\packaging\stage-portable.ps1 -RuntimeDir 'C:\Users\King\Desktop\Echo Labs Studio 0.9.4' -Destination 'out\portable\Echo Labs Studio 0.9.4'
+.\packaging\stage-portable.ps1 -RuntimeDir 'C:\EchoLabs\Reference-0.9.4' -Destination 'out\portable\Echo Labs Studio 0.9.4'
 & '.\out\portable\Echo Labs Studio 0.9.4\Echo Labs Studio.exe'
 ```
 
@@ -43,6 +43,7 @@ cmake -S . -B out/vulkan -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCLS_QT_INCLUDE="$QTW/include" -DCLS_QT_LIB="$QTW/lib" -DCLS_VULKAN_WORKER=ON -DBUILD_TESTING=OFF
 cmake --build out/vulkan --target EchoSpeech --parallel 4
 bash packaging/cross-package.sh /path/reference-runtime 'out/portable/Echo Labs Studio 0.9.4' 'out/win/Echo Labs Studio.exe' out/vulkan/EchoSpeech.exe
+node tests/verify-update.mjs 'out/portable/Echo Labs Studio 0.9.4'
 ```
 
 Point CMake at the target Vulkan headers, import library and host shader compiler if they are not discovered (`Vulkan_INCLUDE_DIR`, `Vulkan_LIBRARY`, `Vulkan_GLSLC_EXECUTABLE`). The project includes `packaging/compile-spirv.sh` for large generated shaders under cross-compilation.

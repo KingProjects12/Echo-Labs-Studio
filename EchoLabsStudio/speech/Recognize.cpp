@@ -15,6 +15,7 @@
 #ifdef CLS_ASR_VULKAN_WORKER
 #include "ggml-backend.h"
 #endif
+#include <algorithm>
 #include <cmath>
 #include <mutex>
 
@@ -87,7 +88,24 @@ static whisper_model_loader loader(QFile &f){
 static int threads(){return qBound(1,QThread::idealThreadCount()-1,6);}
 // All boundaries are in milliseconds on the source timeline, even for manual clips.
 struct Passage { int first=0,last=0; bool uncertain=false; };
-struct Map {QVector<Passage> spans; bool available=false;};
+struct Map {
+    QVector<Passage> spans;
+    bool available=false;
+    // Keep measured VAD frames separately. Extended decode windows are not
+    // evidence of vocals throughout their full length.
+    int first=0;
+    QVector<float> probabilities;
+};
+static int vocalSupport(const Map &map,int start,int end){
+    int ms=0;
+    for(int k=qMax(0,(start-map.first)/32);k<map.probabilities.size();++k){
+        int from=map.first+k*32;
+        if(from>=end)break;
+        if(map.probabilities[k]>=.22f)
+            ms+=qMax(0,qMin(end,from+32)-qMax(start,from));
+    }
+    return ms;
+}
 static void focusVoice(QVector<float> &data){
     // This copy is only used by the recognizer. Keep consonants while reducing
     // sub-bass that competes with the centre channel of the vocal.
@@ -196,17 +214,19 @@ static Map voiceMap(const Project &p,const Job &job,const QString &model) {
             joined.last().uncertain|=item.uncertain;
         }else joined.append(item);
     }
-    result.spans=joined;    return result;
+    result.spans=joined;result.first=start;result.probabilities=std::move(probs);return result;
 }
-static QVector<Passage> splitLong(const Project &p,const QVector<Passage> &spans,int start,int stop){
+static QVector<Passage> splitLong(const Project &p,const QVector<Passage> &spans,int start,int stop,int maxWindow=27200){
     QVector<Passage> result;
     for(auto region:spans){
         region.first=qMax(start,region.first);region.last=qMin(stop,region.last);
         if(region.last-region.first<220)continue;
-        while(region.last-region.first>27200){
-            double best=2;int cut=region.first+24900;
+        while(region.last-region.first>maxWindow){
+            const int near=region.first+maxWindow-qMin(600,maxWindow/10);
+            const int far=region.first+maxWindow-qMin(6500,maxWindow/3);
+            double best=2;int cut=(near+far)/2;
             // Prefer a quiet syllable boundary to a fixed cut through a word.
-            for(int ms=region.first+20600;ms<=region.first+26100;ms+=20){
+            for(int ms=far;ms<=near;ms+=20){
                 double e=p.audio->at(ms).energy+.24*p.audio->at(ms-35).energy+.24*p.audio->at(ms+35).energy;
                 if(e<best){cut=ms;best=e;}
             }
@@ -242,46 +262,150 @@ static QVector<Word> timings(whisper_context *ctx,int seg,int origin,int limit){
     }
     flush();return result;
 }
-static Lines segments(whisper_context *ctx,int origin,int limit,int voiceOnset) {
-    Lines rows;int last=origin;
+static QString wordKey(QString text){
+    return text.normalized(QString::NormalizationForm_KC).toCaseFolded()
+        .remove(QChar(0x2019)).remove('\'');
+}
+
+RepairedTiming repairWhisperTiming(QString text,int start,int end,const QVector<Word> &raw){
+    const auto wanted=tokens(text);
+    const int n=int(wanted.size());
+    if(n==0||end-start<n)throw Error("Invalid Whisper timing.");
+    QVector<Word> anchors;
+    QStringList keys;
+    double confidence=0;int measured=0;
+    for(auto word:raw){
+        if(!std::isfinite(word.probability))continue;
+        word.probability=qBound(0.,word.probability,1.);
+        confidence+=word.probability;++measured;
+        if(word.estimated||word.probability<.2)continue;
+        word.begin=qMax(start,word.begin);word.end=qMin(end,word.end);
+        if(word.end-word.begin<35||word.end-word.begin>4800)continue;
+        if(!anchors.isEmpty()&&word.begin<anchors.last().end)continue;
+        anchors.append(word);keys.append(wordKey(word.text));
+    }
+    confidence=measured?confidence/measured:.38;
+    // A word can be missing or malformed even though its neighbors have
+    // trustworthy timestamps. Match those neighbors monotonically; don't
+    // discard the entire segment's timestamps because of one broken token.
+    const int m=int(anchors.size());
+    QVector<int> map(n,-1);
+    if(m){
+        QVector<int> dp(m+1,0),after(m+1,0);
+        QByteArray trace(n*m,0);
+        for(int i=n-1;i>=0;--i){
+            const QString key=wordKey(wanted[i]);
+            for(int j=m-1;j>=0;--j){
+                if(key==keys[j]){dp[j]=after[j+1]+1;trace[i*m+j]=1;}
+                else if(dp[j+1]>after[j]){dp[j]=dp[j+1];trace[i*m+j]=2;}
+                else{dp[j]=after[j];trace[i*m+j]=3;}
+            }
+            dp.swap(after);
+        }
+        for(int i=0,j=0;i<n&&j<m;){
+            switch(trace[i*m+j]){
+                case 1:map[i++]=j++;break;
+                case 2:++j;break;
+                default:++i;break;
+            }
+        }
+    }
+    // Leave room for untimed neighbors instead of moving a good anchor.
+    // If an anchor makes it physically impossible to time missing words, it
+    // cannot be trusted for this pass. A local retry can recover the phrase.
+    bool retry=false;int count=0,last=start;
+    for(int i=0,previous=-1;i<n;++i)if(map[i]>=0){
+        const auto &w=anchors[map[i]];
+        if(w.begin-last<i-previous-1||end-w.end<n-i-1){map[i]=-1;retry=true;continue;}
+        last=w.end;previous=i;++count;
+    }
+    if(!count){
+        const int cap=qMax(1400,n*900);
+        retry|=end-start>cap || end-start<n*75;
+        auto line=estimated(text,start,qMin(end,start+cap),"whisper");
+        for(auto &w:line.words)w.probability=confidence;
+        line.review=true;
+        return {line,retry};
+    }
+    Line line;line.text=text.simplified();line.source="whisper";
+    for(int i=0;i<n;){
+        if(map[i]>=0){
+            auto w=anchors[map[i]];w.text=wanted[i];line.words.append(w);++i;continue;
+        }
+        int j=i+1;while(j<n&&map[j]<0)++j;
+        const int lo=line.words.isEmpty()?start:line.words.last().end;
+        const int hi=j==n?end:anchors[map[j]].begin;
+        const int cap=qMax(700,(j-i)*750);
+        // Keep genuine pauses. Missing leading words belong near the next
+        // anchor, not at the start of the entire Whisper window.
+        const int a=i==0?qMax(lo,hi-cap):lo;
+        const int b=qMin(hi,a+cap);
+        if(b-a<j-i){
+            auto fallback=estimated(text,start,qMin(end,start+qMax(1400,n*900)),"whisper");
+            for(auto &w:fallback.words)w.probability=confidence;
+            fallback.review=true;
+            return {fallback,true};
+        }
+        auto part=estimated(wanted.mid(i,j-i).join(" "),a,b,"whisper");
+        for(auto w:part.words){w.probability=confidence;line.words.append(w);}
+        retry|=hi-lo>cap*3; // an uncertain multi-second hold merits a shorter decode
+        i=j;
+    }
+    line.begin=line.words.first().begin;line.end=line.words.last().end;
+    line.review=count!=n||confidence<.64;
+    for(const auto &w:line.words)line.review|=w.probability<.55;
+    // A group of compressed model tokens can be a hallucination instead
+    // of rapid vocals. Re-examine it locally before assigning timestamps.
+    retry|=n>=3&&line.end-line.begin<n*75;
+    return {line,retry};
+}
+TimingEvidence speechTimingEvidence(const Track &audio,const Line &line,int supportMs,bool wide,bool leading){
+    if(line.locked||line.source!="whisper")return TimingEvidence::Keep;
+    const int length=line.end-line.begin;
+    if(length<=0||line.words.isEmpty())return TimingEvidence::Reject;
+    int measured=0,quiet=0;
+    if(audio&&!audio->levels.isEmpty()){
+        for(int ms=line.begin;ms<line.end;ms+=20){
+            auto v=audio->at(ms);++measured;
+            if(v.peak<.0008f||v.energy<.035f)++quiet;
+        }
+    }
+    // Even confident text cannot originate in measured digital silence.
+    // Do not mistake relatively quiet singing for silence in a loud mix.
+    if(!supportMs&&measured>=4&&quiet*10>=measured*9)return TimingEvidence::Reject;
+    if(!wide||supportMs>=length/4)return TimingEvidence::Keep;
+    double confidence=0;int exact=0;
+    for(const auto &w:line.words){confidence+=w.probability;exact+=!w.estimated;}
+    if(confidence/line.words.size()<.62||length<75*line.words.size())
+        return TimingEvidence::Reject;
+    // Sparse Silero evidence is never a mandatory gate for singing. But
+    // the first unsupported phrase (which may set the automatic clip start)
+    // and rows with predominantly guessed timestamps need a shorter retry.
+    if(leading||exact*2<line.words.size())return TimingEvidence::Retry;
+    return TimingEvidence::Keep;
+}
+struct SegmentBatch { Lines rows; bool retry=false; };
+static SegmentBatch segments(whisper_context *ctx,int origin,int limit,int voiceOnset) {
+    SegmentBatch batch;auto &rows=batch.rows;int last=origin;
     for(int s=0;s<whisper_full_n_segments(ctx);++s){
         int start=qMax(last,origin+int(whisper_full_get_segment_t0(ctx,s)*10));
         int end=qMin(limit,origin+int(whisper_full_get_segment_t1(ctx,s)*10));
         auto text=QString::fromUtf8(whisper_full_get_segment_text(ctx,s)).simplified();
-        if(badPhrase(text)||end-start<60||whisper_full_get_segment_no_speech_prob(ctx,s)>.90f)continue;
+        const double noSpeech=whisper_full_get_segment_no_speech_prob(ctx,s);
+        if(badPhrase(text)||end-start<60||noSpeech>.90f)continue;
         auto words=timings(ctx,s,origin,limit);
-        if(rows.isEmpty()&&voiceOnset>=0&&voiceOnset<end-140&&voiceOnset>start+80)
+        // Snap only an unanchored first phrase toward the measured vocal
+        // onset. A reliable model timestamp may precede the VAD attack.
+        if(rows.isEmpty()&&words.isEmpty()&&voiceOnset>=0&&voiceOnset<end-140&&voiceOnset>start+80)
             start=voiceOnset;
         if(end-start<tokens(text).size())continue;
-        auto l=estimated(text,start,end,"whisper");
         double confidence=0;
         for(auto &w:words)confidence+=w.probability;
         confidence=words.isEmpty()?.38:confidence/words.size();
         if(confidence<.16)continue;
-        // When the ASR segment includes leading silence, keep the model's relative word
-        // positions, sliding the first tokens towards the onset detected in the waveform.
-        if(!words.isEmpty()&&words.first().begin<start){
-            int advance=start-words.first().begin;
-            if(advance<1800){
-                int n=int(words.size());
-                for(int i=0;i<n;++i){
-                    int da=qRound(double(advance)*(1.-std::pow(double(i)/n,3.)));
-                    int db=qRound(double(advance)*(1.-std::pow(double(i+1)/n,3.)));
-                    words[i].begin+=da;words[i].end+=db;
-                }
-            }
-        }
-        bool exact=l.words.size()==words.size();int prev=start;
-        for(int i=0;exact&&i<words.size();++i){
-            auto &word=words[i];
-            if(word.text.compare(l.words[i].text,Qt::CaseInsensitive)!=0)exact=false;
-            word.begin=qMax(word.begin,prev);word.end=qMin(word.end,end);
-            if(word.end-word.begin<35||word.end-word.begin>4800)exact=false;
-            prev=word.end;
-        }
-        if(exact)l.words=words;
-        else for(auto &word:l.words)word.probability=confidence;
-        l.review=!exact||confidence<.64||whisper_full_get_segment_no_speech_prob(ctx,s)>.45f;
+        auto repaired=repairWhisperTiming(text,start,end,words);
+        auto l=std::move(repaired.line);batch.retry|=repaired.retry;
+        l.review|=noSpeech>.45;
         if(!rows.isEmpty()&&rows.last().text==l.text&&confidence<.35)continue;
         // Break at punctuation and pauses before the character wrapping pass.
         static const QRegularExpression breaks(R"([,;:.!?…]+(?:\s+|$))");
@@ -299,13 +423,14 @@ static Lines segments(whisper_context *ctx,int origin,int limit,int voiceOnset) 
             Line a=l;a.words=l.words.mid(first,k-first+1);
             a.begin=a.words.first().begin;a.end=a.words.last().end;
             QStringList content;
-            for(auto &w:a.words){content<<w.text;if(w.probability<.55)a.review=true;}
+            a.review=noSpeech>.45;
+            for(auto &w:a.words){content<<w.text;if(w.estimated||w.probability<.55)a.review=true;}
             if(first||!final)a.text=content.join(" ");
             rows.append(a);first=k+1;
         }
         last=end;
     }
-    return rows;
+    return batch;
 }
 #if defined(Q_OS_WIN) && !defined(CLS_ASR_VULKAN_WORKER)
 static std::optional<Speech> tryVulkanWorker(const Project &p,const QString &model,const Job &job,bool fresh){
@@ -393,7 +518,7 @@ Speech recognize(const Project &p,const Job &job,bool fresh){
             }catch(const Error &){note("english model unavailable, using multilingual");}
         }
     }
-    auto key=QString("%1|%2|%3|%4|%5|1.8.2-islands-094-recovery-r2").arg(p.hash,hash+(englishFile.isEmpty()?QString():english),p.language)
+    auto key=QString("%1|%2|%3|%4|%5|1.8.2-islands-095-word-anchors-r1").arg(p.hash,hash+(englishFile.isEmpty()?QString():english),p.language)
           .arg(p.clip.automatic?-1:p.clip.start).arg(p.clip.length);
     auto cache=cacheDir()+"/"+QString::fromLatin1(QCryptographicHash::hash(key.toUtf8(),QCryptographicHash::Sha256).toHex())+".json";
     QFile saved(cache);
@@ -425,7 +550,10 @@ Speech recognize(const Project &p,const Job &job,bool fresh){
     int origin=p.clip.automatic?(wide?scanStart:qMax(0,voice-500)):p.clip.start;
     int stop=wide&&p.clip.automatic?scanStop:qMin(p.duration(),origin+p.clip.length);
     if(!map.available||wide)map.spans={{origin,stop,true}};
-    auto runs=splitLong(p,map.spans,origin,stop);
+    // A whole-track dense mix is a poor candidate for a 27-second
+    // decoding window. Independent <= 16 s windows limit timestamp drift
+    // and late-segment compression without skipping sparse vocal evidence.
+    auto runs=splitLong(p,map.spans,origin,stop,wide?16000:27200);
     if(runs.isEmpty())return {};
     auto cp=whisper_context_default_params();cp.use_gpu=false;
 #ifdef CLS_ASR_VULKAN_WORKER
@@ -482,12 +610,8 @@ Speech recognize(const Project &p,const Job &job,bool fresh){
     };
     params.progress_callback_user_data=&prog;
     Speech result;int targetStop=stop;
-    for(int i=0;i<runs.size();++i){
-        const auto span=runs[i];
-        if(span.first>=targetStop)break;
+    auto decodeWindow=[&](Passage span,int floor,bool leading){
         int begin=qMax(origin,span.first-230),end=qMin(targetStop,span.last+260);
-        prog.base=30+int(64LL*i/runs.size());prog.span=qMax(1,int(64/runs.size()));
-        job.report("Transcribing words · Whisper",prog.base);
         auto signal=samples(p.audio,begin,end-begin);
         focusVoice(signal);
         if(signal.size()<16000)signal.resize(16000);
@@ -498,29 +622,75 @@ Speech recognize(const Project &p,const Job &job,bool fresh){
             job.check();throw Error("Whisper could not transcribe the audio. Choose another clip or import lyrics.");
         }
         job.check();
-        auto lines=segments(ctx.get(),begin,qMin(span.last,targetStop),wide?-1:span.first);
-        if(!lines.isEmpty()&&result.language.isEmpty()){
+        auto batch=segments(ctx.get(),begin,qMin(span.last,targetStop),wide?-1:span.first);
+        if(!batch.rows.isEmpty()&&result.language.isEmpty()){
             int id=whisper_full_lang_id(ctx.get());if(id>=0)result.language=QString::fromLatin1(whisper_lang_str(id));
             if(lang=="auto"&&!result.language.isEmpty()){lang=result.language.toUtf8();params.language=lang.constData();}
         }
-        for(auto &line:lines){
-            if(line.end<=span.first||line.begin>=span.last||line.end>targetStop)continue;
-            if(wide){
-                int overlap=0;for(const auto &v:evidence)overlap+=qMax(0,qMin(v.last,line.end)-qMax(v.first,line.begin));
-                if(overlap<(line.end-line.begin)/4){
-                    double confidence=0;for(const auto &w:line.words)confidence+=w.probability;
-                    if(line.words.isEmpty()||confidence/line.words.size()<.62||(line.end-line.begin)<75*line.words.size())continue;
+        Lines accepted;
+        for(auto line:batch.rows){
+            if(line.end<=floor||line.begin>=span.last||line.end>targetStop)continue;
+            // Keep individual anchors when trimming a padded decode window.
+            // Re-estimating the entire line here used to reintroduce drift.
+            if(line.begin<floor){
+                QVector<Word> words;QStringList text;
+                for(auto w:line.words){
+                    if(w.end<=floor)continue;
+                    w.begin=qMax(floor,w.begin);
+                    if(w.end-w.begin<35)continue;
+                    words.append(w);text<<w.text;
                 }
-                line.review=true;
-                if(p.clip.automatic&&result.rows.isEmpty()){voice=line.begin;origin=qMax(0,voice-500);targetStop=qMin(p.duration(),origin+p.clip.length);if(line.end>targetStop)continue;}
-            }
-            if(line.begin<span.first){
-                if(line.end-span.first<line.words.size())continue;
-                line=estimated(line.text,span.first,line.end,"whisper");
+                if(words.isEmpty())continue;
+                line.words=words;line.text=text.join(" ");line.begin=words.first().begin;line.end=words.last().end;
                 line.review=true;
             }
-            line.review|=span.uncertain;
-            result.rows.append(line);
+            const int support=vocalSupport(map,line.begin,line.end);
+            const auto verdict=speechTimingEvidence(p.audio,line,support,wide,leading&&accepted.isEmpty());
+            if(verdict==TimingEvidence::Reject)continue;
+            if(verdict==TimingEvidence::Retry){batch.retry=true;line.review=true;}
+            if(span.uncertain&&support<(line.end-line.begin)/4){
+                // An uncertain decode region does not make all accurately
+                // timed lyrics uncertain. Flag only the rows lacking support.
+                double confidence=0;for(auto &w:line.words)confidence+=w.probability;
+                line.review|=confidence/line.words.size()<.75;
+            }
+            accepted.append(line);
+        }
+        batch.rows=std::move(accepted);return batch;
+    };
+    for(int i=0;i<runs.size();++i){
+        auto span=runs[i];span.last=qMin(span.last,targetStop);
+        if(span.first>=span.last)break;
+        prog.base=30+int(64LL*i/runs.size());prog.span=qMax(1,int(64/runs.size()));
+        job.report("Transcribing words · Whisper",prog.base);
+        // Allow a brief look behind an isolated VAD attack; the true
+        // consonant can start before Silero passes its threshold. At a
+        // contiguous window cut, don't emit the overlapping pre-roll twice.
+        int floor=span.first;
+        if(!wide&&(i==0||runs[i-1].last+260<span.first))floor=qMax(origin,span.first-160);
+        if(!result.rows.isEmpty())floor=qMax(floor,result.rows.last().end);
+        auto batch=decodeWindow(span,floor,result.rows.isEmpty());
+        if(batch.retry&&span.last-span.first>8500){
+            // Re-decode suspicious timestamps in independent shorter
+            // windows. Never shift every word through a long instrumental
+            // gap to manufacture an apparent timing match.
+            Lines better;
+            auto sub=splitLong(p,{span},span.first,span.last,8200);
+            for(int k=0;k<sub.size();++k){
+                int lo=k==0?floor:sub[k].first;
+                if(!better.isEmpty())lo=qMax(lo,better.last().end);
+                auto local=decodeWindow(sub[k],lo,result.rows.isEmpty()&&better.isEmpty());
+                better+=local.rows;
+            }
+            if(!better.isEmpty())batch.rows=std::move(better);
+            else for(auto &line:batch.rows)line.review=true;
+        }
+        for(const auto &line:batch.rows){
+            if(wide&&p.clip.automatic&&result.rows.isEmpty()){
+                voice=line.begin;origin=qMax(0,voice-500);
+                targetStop=qMin(p.duration(),origin+p.clip.length);
+            }
+            if(line.end<=targetStop)result.rows.append(line);
         }
     }
     ctx.reset();

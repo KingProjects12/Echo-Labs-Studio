@@ -1,6 +1,7 @@
 #include "export/Export.h"
 #include "audio/Playback.h"
 #include "core/Releases.h"
+#include "speech/Recognize.h"
 #include "render/Colors.h"
 #include <cmath>
 #include <cstring>
@@ -29,7 +30,13 @@ int main(int argc,char **argv){
     QTemporaryDir tmp;
     try{
         CHECK(tmp.isValid());QString name=app.arguments().value(1);
-        if(name=="timeline"){
+        if(name=="turbo-model"){
+            auto path=tmp.filePath("ggml-large-v3-turbo-q5_0.bin");
+            QFile model(path);CHECK(model.open(QIODevice::WriteOnly));CHECK(model.resize(574041195));model.close();
+            qputenv("CLS_MODEL",path.toUtf8());
+            CHECK(modelPath("en")==path && modelPath("auto")==path);
+            CHECK(modelName("en").contains("Large-v3 Turbo"));
+        }else if(name=="timeline"){
             CHECK(toMs("00:15,180")==15180&&toMs("15.18")==15180&&toMs("1:60.00")==-1&&toMs("3:02:01.300")==-1);
             CHECK(toMs("02:05:03,750")==7503750);
             auto l=estimated("Red city lights",880,2200,"srt");CHECK(l.words.last().end==2200);

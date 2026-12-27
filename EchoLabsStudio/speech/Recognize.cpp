@@ -16,12 +16,16 @@ namespace cls {
 static const QString english="bfdff4894dcb76bbf647d56263ea2a96645423f1669176f4844a1bf8e478ad30";
 static const QString base="422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898";
 static const QString small="ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb";
+static const QString turbo="394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2";
+static constexpr qint64 turboSize=574041195;
 static const QString vadHash="29940d98d42b91fbd05ce489f3ecf7c72f0a42f027e4875919a28fb4c04ea2cf";
 static QString pack(){return QCoreApplication::applicationDirPath()+"/models/";}
 static QString primaryModel(){
     if(qEnvironmentVariableIsSet("CLS_MODEL"))return qEnvironmentVariable("CLS_MODEL");
     QString custom=homeDir()+"/model.bin";
     if(QFileInfo::exists(custom))return custom;
+    const auto bundled=pack()+"ggml-large-v3-turbo-q5_0.bin";
+    if(QFileInfo(bundled).size()==turboSize)return bundled;
     return pack()+"ggml-base-q5_1.bin";
 }
 QString modelPath(QString language){
@@ -34,18 +38,20 @@ QString modelPath(QString language){
 }
 QString modelName(QString language){
     auto size=QFileInfo(modelPath(language)).size();
+    if(size==turboSize)return "Whisper Large-v3 Turbo · CPU";
     if(size==190098681)return "Whisper Small.en · CPU";
     return size==59707625?"Whisper Base · CPU":size==190085487?"Whisper Small · CPU":"Model unavailable";
 }
 static QString validateModel(const QString &file,const Job &job) {
-    if(!QFileInfo(file).isFile())throw Error("Whisper model missing. Import ggml-base-q5_1.bin or use lyrics or subtitles.");
+    if(!QFileInfo(file).isFile())throw Error("Whisper model missing. Import ggml-large-v3-turbo-q5_0.bin or use lyrics or subtitles.");
     auto size=QFileInfo(file).size();
+    if(size==turboSize&&digest(file,job)==turbo)return turbo;
     if(size==190098681&&QFileInfo(file).fileName()=="ggml-small.en-q5_1.bin"&&digest(file,job)==english)return english;
     if(size==59707625||size==190085487){
         QString hash=digest(file,job);
         if(hash==base||hash==small)return hash;
     }
-    throw Error("Model failed SHA-256 verification. Use multilingual ggml-base-q5_1.bin or ggml-small-q5_1.bin.");
+    throw Error("Model failed SHA-256 verification. Use the supported Whisper Large-v3 Turbo model or a verified multilingual Base/Small model.");
 }
 QString installModel(const QString &file,const Job &job){
     job.report("Verifying model",30);
@@ -53,7 +59,7 @@ QString installModel(const QString &file,const Job &job){
     QFile f(file);if(!f.open(QIODevice::ReadOnly))throw Error("Cannot read the model.");
     job.report("Saving model to your profile",75);
     auto b=f.readAll();auto hash=QString::fromLatin1(QCryptographicHash::hash(b,QCryptographicHash::Sha256).toHex());
-    if(hash!=base&&hash!=small)throw Error("Model read error. Import it again.");
+    if(hash!=base&&hash!=small&&hash!=turbo)throw Error("Model read error. Import it again.");
     job.check();saveAtomic(homeDir()+"/model.bin",b);return modelName();
 }
 void clearCache() {
@@ -318,7 +324,7 @@ Speech recognize(const Project &p,const Job &job,bool fresh){
             }catch(const Error &){note("english model unavailable, using multilingual");}
         }
     }
-    auto key=QString("%1|%2|%3|%4|%5|1.8.2-islands-091-r2").arg(p.hash,hash+(englishFile.isEmpty()?QString():english),p.language)
+    auto key=QString("%1|%2|%3|%4|%5|1.8.2-islands-094-recovery-r1").arg(p.hash,hash+(englishFile.isEmpty()?QString():english),p.language)
           .arg(p.clip.automatic?-1:p.clip.start).arg(p.clip.length);
     auto cache=cacheDir()+"/"+QString::fromLatin1(QCryptographicHash::hash(key.toUtf8(),QCryptographicHash::Sha256).toHex())+".json";
     QFile saved(cache);

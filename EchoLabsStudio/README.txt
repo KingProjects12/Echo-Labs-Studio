@@ -1,4 +1,4 @@
-Echo Labs Studio 0.9.5  |  Private Windows x64 test build
+Echo Labs Studio 0.9.5  |  Windows x64 beta
 
 1. Extract the whole Windows ZIP to a writable local folder. Keep the
    folders next to Echo Labs Studio.exe. No earlier installation, setup
@@ -24,11 +24,15 @@ Echo Labs Studio 0.9.5  |  Private Windows x64 test build
    The result window offers Play, Show in folder and Save as.
 
 Settings (gear)
-Use the existing project and settings panel to change the export folder,
-open or save a project, import a verified model, clear the transcript
-cache or manually check for updates. Studio also checks the project's
-official GitHub release metadata on startup and every six hours. An
-offline computer can still edit, recognize and export. Audio, lyrics,
+Open the Settings center to manage projects, the export folder, local
+transcription, updates and workspace layouts. Studio is the original
+arrangement; Assembly Desk and Signal Matrix change panel placement
+without changing the project or video style. Automatic update checks
+can be disabled. If enabled, Studio checks the official GitHub release
+metadata 20 seconds after startup and then every six hours. Manual
+checks remain available. Click the update island or the available
+version in Settings to begin a verified install. An offline computer
+can still edit, recognize and export. Audio, lyrics,
 file paths and projects are not uploaded.
 
 Only an explicit installation click downloads a release. The ZIP size

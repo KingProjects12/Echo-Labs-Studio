@@ -1,7 +1,7 @@
 Echo Labs Studio 0.9.5  |  Third-party software
 
 These notices apply to the named components. They do not grant a license
-to Echo Labs Studio itself. This build is supplied for private testing.
+to Echo Labs Studio itself. This version is supplied as a beta.
 
 Qt
 The application uses the replaceable shared libraries of Qt 6.8.3 for

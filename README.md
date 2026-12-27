@@ -12,8 +12,10 @@ Mix **10 video templates** with **10 color palettes**. The strip above shows fiv
 
 Drag the two handles on the waveform to trim a clip. Export the full song or your selection as a **9:16 MP4** at **1080 × 1920** and **60 FPS**.
 
-**[Releases](https://github.com/KingProjects12/Echo-Labs-Studio/releases)** · No public release yet.
+**[Releases](https://github.com/KingProjects12/Echo-Labs-Studio/releases)** · Download the standalone Windows x64 package when published.
 
-## 0.9.4 source recovery
+## 0.9.5 source branch
 
-See [recovery checkpoints](RECOVERY.md) for what was preserved, reconstructed and verified, and [independent Windows x64 build instructions](EchoLabsStudio/BUILD.md) for building the editor and optional Vulkan worker from this source. Runtime binaries and the Whisper model are separate from this source branch; no public binary release is implied.
+The 0.9.5 branch builds from the verified 0.9.4 recovery. It adds improved word timing, three workspace layouts, a dedicated settings center, an interactive update island, dark file pickers and a repeatable Windows build. See the [agreed plan](docs/0.9.5-plan.md), [independent Windows x64 build instructions](EchoLabsStudio/BUILD.md), and [recovery checkpoints](RECOVERY.md).
+
+The source branch contains source and resources only. Windows releases are separate downloadable assets tagged to the exact source commit; the editor, optional Vulkan worker, Qt runtime, media tools and local models travel together. User projects and songs are not included.

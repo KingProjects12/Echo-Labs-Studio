@@ -39,6 +39,7 @@ ApplicationWindow {
     readonly property color card: "#181a1b"
     readonly property color accent: "#bca486"
     readonly property color valueInk: "#bda786"
+    readonly property string workspaceLayout: studio.workspaceLayout
     readonly property bool compact: width < 1050
     readonly property bool shortWindow: height < 710
     property int sideTab: 0
@@ -544,7 +545,11 @@ ApplicationWindow {
                 Head{text:"Echo Labs Studio";font.pixelSize:root.compact?14:18;font.letterSpacing:-.5;Layout.rightMargin:root.compact?0:8}
                 Rectangle{implicitWidth:1;implicitHeight:25;color:"#2b2d2c";visible:!root.compact}
                 Btn{objectName:"projectButton";glyph:"folder";text:root.compact?"":"Project";hint:"Open a project or track  ·  Ctrl+O";flatLook:true;onClicked:openDialog.open()}
-                Btn{glyph:"save";hint:"Save project  ·  Ctrl+S";enabled:root.d.loaded;onClicked:root.saveFile(false,false);flatLook:true}
+                Btn{
+                    objectName:"saveProjectButton";glyph:"save";text:root.compact?"":"Save project"
+                    hint:"Save project  ·  Ctrl+S";enabled:root.d.loaded&&!studio.busy
+                    onClicked:root.saveFile(false,false)
+                }
                 Item{Layout.fillWidth:true;Layout.minimumWidth:0;Layout.preferredWidth:70}
                 Item{
                     visible:root.d.loaded||root.updateIslandActive||updateIsland.opacity>.01
@@ -861,6 +866,19 @@ ApplicationWindow {
                             Head{text:"Drop your file";anchors.centerIn:parent;color:"#d0bea0"}
                         }
                     }
+                    Pane{
+                        visible:root.workspaceLayout==="signal"
+                        Layout.fillWidth:true;Layout.preferredHeight:root.shortWindow?68:84
+                        ColumnLayout{
+                            anchors.fill:parent;anchors.margins:7;spacing:2
+                            RowLayout{
+                                Layout.fillWidth:true
+                                Cap{text:"SIGNAL  /  TIMING";Layout.fillWidth:true}
+                                CodeText{text:studio.time(root.currentMs,false);color:root.valueInk}
+                            }
+                            Item{id:signalWaveHost;objectName:"signalWaveHost";Layout.fillWidth:true;Layout.fillHeight:true;Layout.minimumHeight:42}
+                        }
+                    }
                 }
             }
             Item{
@@ -869,6 +887,20 @@ ApplicationWindow {
                 Layout.preferredWidth:Math.min(327,Math.max(283,root.width*.231))
                 Layout.maximumWidth:Math.min(327,Math.max(283,root.width*.231))
                 Layout.fillHeight:true;Layout.minimumHeight:0
+            }
+        }
+        Pane{
+            visible:root.workspaceLayout==="assembly"
+            Layout.fillWidth:true;Layout.preferredHeight:root.shortWindow?68:84
+            Layout.leftMargin:root.shortWindow?10:16;Layout.rightMargin:Layout.leftMargin;Layout.bottomMargin:10
+            ColumnLayout{
+                anchors.fill:parent;anchors.leftMargin:12;anchors.rightMargin:12;anchors.topMargin:7;anchors.bottomMargin:7;spacing:2
+                RowLayout{
+                    Layout.fillWidth:true
+                    Cap{text:"TIMELINE";Layout.fillWidth:true}
+                    CodeText{text:studio.time(root.d.start,false)+"  —  "+studio.time(root.d.end,false);color:root.dim}
+                }
+                Item{id:assemblyWaveHost;objectName:"assemblyWaveHost";Layout.fillWidth:true;Layout.fillHeight:true;Layout.minimumHeight:42}
             }
         }
         Rectangle{
@@ -891,114 +923,11 @@ ApplicationWindow {
                     CodeText{text:studio.time(root.d.total,false);color:root.dim;font.pixelSize:13}
                 }
                 Item {
-                    id: rangeBar
-                    objectName: "rangeBar"
+                    id:inlineWaveHost;objectName:"inlineWaveHost"
+                    visible:root.workspaceLayout==="studio"
                     Layout.fillWidth:true;Layout.minimumWidth:84;Layout.preferredHeight:48
-                    readonly property real inset: 13
-                    readonly property real span: Math.max(1,width - 2*inset)
-                    readonly property real leftX: loc(root.d.start)
-                    readonly property real rightX: loc(root.d.end)
-                    readonly property bool closeHandles: rightX-leftX<27
-                    readonly property real inY: height/2-(closeHandles?11:0)
-                    readonly property real outY: height/2+(closeHandles?11:0)
-                    function loc(ms) {return inset+span*ms/Math.max(1,root.d.total)}
-                    function sourceAt(pos) {
-                        return Math.max(0,Math.min(root.d.total,Math.round((pos-inset)*root.d.total/span)))
-                    }
-                    Canvas {
-                        id:wave;anchors.fill:parent
-                        onWidthChanged:requestPaint()
-                        onHeightChanged:requestPaint()
-                        onPaint:{
-                            let c=getContext("2d");c.reset()
-                            const a=root.d.points
-                            const x=rangeBar.loc(root.currentMs)
-                            const n=Math.max(20,Math.floor(rangeBar.span/3.5))
-                            const start=rangeBar.leftX, end=rangeBar.rightX
-                            for(let i=0;i<n;i++){
-                                let h=a.length>0?Math.max(3,34*a[Math.floor(a.length*i/n)]):3
-                                let px=rangeBar.inset+rangeBar.span*i/n
-                                c.fillStyle=(px>=start && px<=x && root.d.loaded)?"#b09a77":"#525655"
-                                c.fillRect(px,(height-h)/2,2.2,h)
-                            }
-                            if(root.d.loaded){
-                                c.fillStyle="rgba(4,4,8,0.66)"
-                                c.fillRect(rangeBar.inset,0,start-rangeBar.inset,height)
-                                c.fillRect(end,0,width-rangeBar.inset-end,height)
-                                c.fillStyle="#ae9977"
-                                c.fillRect(start-.65,6,1.3,height-12)
-                                c.fillRect(end-.65,6,1.3,height-12)
-                            }
-                        }
-                    }
-                    component Handle: Rectangle {
-                        required property bool atStart
-                        readonly property real center: atStart?rangeBar.leftX:rangeBar.rightX
-                        readonly property real mid: atStart?rangeBar.inY:rangeBar.outY
-                        visible:root.d.loaded
-                        x:center-width/2; y:mid-height/2
-                        width:rangeBar.closeHandles?20:23;height:width;radius:width/2
-                        color:waveArea.edge===(atStart?1:2)?"#d5c19c":"#bca486"
-                        border.width:1.2;border.color:"#d0bea0"
-                        Accessible.role:Accessible.Slider
-                        Accessible.name:atStart?"Clip start":"Clip end"
-                        Accessible.description:studio.time(atStart?root.d.start:root.d.end)
-                        Rectangle {
-                            anchors.centerIn:parent; width:3;height:10;radius:1.5;color:"#28241e"
-                        }
-                    }
-                    Handle {objectName:"clipIn";atStart:true}
-                    Handle {objectName:"clipOut";atStart:false}
-                    // The playhead is separate from the trim endpoints, including at zero.
-                    Rectangle {
-                        objectName:"playhead"
-                        visible:root.d.loaded;x:rangeBar.loc(root.currentMs)-1
-                        width:2;height:parent.height;color:"#ffffff"
-                    }
-                    MouseArea{
-                        id:waveArea;objectName:"waveArea";anchors.fill:parent
-                        enabled:root.d.loaded&&!studio.busy;preventStealing:true;hoverEnabled:true
-                        property int edge:0
-                        property bool resume:false
-                        property real offsetX:0
-                        property real heldX:0
-                        property bool dragged:false
-                        function hit(mx,my) {
-                            const l=Math.hypot(mx-rangeBar.leftX,my-rangeBar.inY)
-                            const r=Math.hypot(mx-rangeBar.rightX,my-rangeBar.outY)
-                            if(Math.min(l,r)>16)return 0
-                            return l<r?1:2
-                        }
-                        cursorShape:edge||hit(mouseX,mouseY)?Qt.SizeHorCursor:Qt.PointingHandCursor
-                        function moveTo(pos) {
-                            let ms=rangeBar.sourceAt(pos-offsetX)
-                            const gap=Math.min(50,root.d.total)
-                            if(edge===1)studio.trim(Math.min(ms,root.d.end-gap),root.d.end)
-                            else if(edge===2)studio.trim(root.d.start,Math.max(ms,root.d.start+gap))
-                            else studio.seek(ms-root.d.start)
-                        }
-                        onPressed:function(m) {
-                            root.contentItem.forceActiveFocus()
-                            resume=studio.playing
-                            if(resume)studio.pause()
-                            heldX=m.x;dragged=false
-                            edge=hit(m.x,m.y)
-                            offsetX=edge===0?0:m.x-(edge===1?rangeBar.leftX:rangeBar.rightX)
-                            if(!edge)moveTo(m.x)
-                        }
-                        onPositionChanged:function(m) {
-                            if(!pressed)return
-                            if(m.x!==heldX)dragged=true
-                            if(!edge||dragged)moveTo(m.x)
-                        }
-                        onReleased:function(m) {
-                            if(!edge||dragged||m.x!==heldX)moveTo(m.x)
-                            edge=0
-                            if(resume&&studio.position<root.d.duration)studio.toggle()
-                        }
-                        onCanceled:{edge=0;resume=false}
-                    }
                 }
+                Item{visible:root.workspaceLayout!=="studio";Layout.fillWidth:true;Layout.minimumWidth:0}
                 Rectangle{implicitHeight:30;implicitWidth:1;color:root.edge}
                 Column{
                     spacing:4
@@ -1009,6 +938,117 @@ ApplicationWindow {
             }
         }
     }
+    Item {
+        id: rangeBar
+        objectName: "rangeBar"
+        parent:root.workspaceLayout==="assembly"?assemblyWaveHost:root.workspaceLayout==="signal"?signalWaveHost:inlineWaveHost
+        anchors.fill:parent
+        readonly property real inset: 13
+        readonly property real span: Math.max(1,width - 2*inset)
+        readonly property real leftX: loc(root.d.start)
+        readonly property real rightX: loc(root.d.end)
+        readonly property bool closeHandles: rightX-leftX<27
+        readonly property real inY: height/2-(closeHandles?11:0)
+        readonly property real outY: height/2+(closeHandles?11:0)
+        function loc(ms) {return inset+span*ms/Math.max(1,root.d.total)}
+        function sourceAt(pos) {
+            return Math.max(0,Math.min(root.d.total,Math.round((pos-inset)*root.d.total/span)))
+        }
+        Canvas {
+            id:wave;anchors.fill:parent
+            onWidthChanged:requestPaint()
+            onHeightChanged:requestPaint()
+            onPaint:{
+                let c=getContext("2d");c.reset()
+                const a=root.d.points
+                const x=rangeBar.loc(root.currentMs)
+                const n=Math.max(20,Math.floor(rangeBar.span/3.5))
+                const start=rangeBar.leftX, end=rangeBar.rightX
+                for(let i=0;i<n;i++){
+                    let h=a.length>0?Math.max(3,34*a[Math.floor(a.length*i/n)]):3
+                    let px=rangeBar.inset+rangeBar.span*i/n
+                    c.fillStyle=(px>=start && px<=x && root.d.loaded)?"#b09a77":"#525655"
+                    c.fillRect(px,(height-h)/2,2.2,h)
+                }
+                if(root.d.loaded){
+                    c.fillStyle="rgba(4,4,8,0.66)"
+                    c.fillRect(rangeBar.inset,0,start-rangeBar.inset,height)
+                    c.fillRect(end,0,width-rangeBar.inset-end,height)
+                    c.fillStyle="#ae9977"
+                    c.fillRect(start-.65,6,1.3,height-12)
+                    c.fillRect(end-.65,6,1.3,height-12)
+                }
+            }
+        }
+        component Handle: Rectangle {
+            required property bool atStart
+            readonly property real center: atStart?rangeBar.leftX:rangeBar.rightX
+            readonly property real mid: atStart?rangeBar.inY:rangeBar.outY
+            visible:root.d.loaded
+            x:center-width/2; y:mid-height/2
+            width:rangeBar.closeHandles?20:23;height:width;radius:width/2
+            color:waveArea.edge===(atStart?1:2)?"#d5c19c":"#bca486"
+            border.width:1.2;border.color:"#d0bea0"
+            Accessible.role:Accessible.Slider
+            Accessible.name:atStart?"Clip start":"Clip end"
+            Accessible.description:studio.time(atStart?root.d.start:root.d.end)
+            Rectangle {
+                anchors.centerIn:parent; width:3;height:10;radius:1.5;color:"#28241e"
+            }
+        }
+        Handle {objectName:"clipIn";atStart:true}
+        Handle {objectName:"clipOut";atStart:false}
+        // The playhead is separate from the trim endpoints, including at zero.
+        Rectangle {
+            objectName:"playhead"
+            visible:root.d.loaded;x:rangeBar.loc(root.currentMs)-1
+            width:2;height:parent.height;color:"#ffffff"
+        }
+        MouseArea{
+            id:waveArea;objectName:"waveArea";anchors.fill:parent
+            enabled:root.d.loaded&&!studio.busy;preventStealing:true;hoverEnabled:true
+            property int edge:0
+            property bool resume:false
+            property real offsetX:0
+            property real heldX:0
+            property bool dragged:false
+            function hit(mx,my) {
+                const l=Math.hypot(mx-rangeBar.leftX,my-rangeBar.inY)
+                const r=Math.hypot(mx-rangeBar.rightX,my-rangeBar.outY)
+                if(Math.min(l,r)>16)return 0
+                return l<r?1:2
+            }
+            cursorShape:edge||hit(mouseX,mouseY)?Qt.SizeHorCursor:Qt.PointingHandCursor
+            function moveTo(pos) {
+                let ms=rangeBar.sourceAt(pos-offsetX)
+                const gap=Math.min(50,root.d.total)
+                if(edge===1)studio.trim(Math.min(ms,root.d.end-gap),root.d.end)
+                else if(edge===2)studio.trim(root.d.start,Math.max(ms,root.d.start+gap))
+                else studio.seek(ms-root.d.start)
+            }
+            onPressed:function(m) {
+                root.contentItem.forceActiveFocus()
+                resume=studio.playing
+                if(resume)studio.pause()
+                heldX=m.x;dragged=false
+                edge=hit(m.x,m.y)
+                offsetX=edge===0?0:m.x-(edge===1?rangeBar.leftX:rangeBar.rightX)
+                if(!edge)moveTo(m.x)
+            }
+            onPositionChanged:function(m) {
+                if(!pressed)return
+                if(m.x!==heldX)dragged=true
+                if(!edge||dragged)moveTo(m.x)
+            }
+            onReleased:function(m) {
+                if(!edge||dragged||m.x!==heldX)moveTo(m.x)
+                edge=0
+                if(resume&&studio.position<root.d.duration)studio.toggle()
+            }
+            onCanceled:{edge=0;resume=false}
+        }
+    }
+
     Pane{
         parent:root.compact?leftHost:sideHost
         anchors.fill:parent
@@ -1111,7 +1151,7 @@ ApplicationWindow {
                     anchors.fill:parent;anchors.leftMargin:12;anchors.rightMargin:12;spacing:8
                     Rectangle{implicitWidth:7;implicitHeight:7;radius:4;color:root.d.model!=="Model unavailable"?"#95ae9c":"#e2a36d"}
                     Txt{text:root.d.model;font.pixelSize:12;color:root.dim;Layout.fillWidth:true}
-                    Btn{flatLook:true;glyph:"dots";hint:"Model and cache";onClicked:options.open()}
+                    Btn{flatLook:true;glyph:"dots";hint:"Model and cache";onClicked:{options.section=2;options.open()}}
                 }
             }
         }
@@ -1220,33 +1260,263 @@ ApplicationWindow {
             Btn{text:"Apply";primary:true;Layout.alignment:Qt.AlignRight;onClicked:{studio.setTag(nameField.text,artistField.text);metadata.close()}}
         }
     }
+    component SettingsNav: Button {
+        id: nav
+        property int sectionIndex:0
+        property string glyph:""
+        readonly property bool chosen:options.section===sectionIndex
+        Layout.fillWidth:true;implicitHeight:38
+        padding:9;leftPadding:10;rightPadding:8
+        hoverEnabled:true;focusPolicy:Qt.TabFocus
+        onClicked:options.section=sectionIndex
+        background:Rectangle{
+            radius:7;color:nav.chosen?"#29292b":nav.hovered?"#202022":"transparent"
+            border.color:nav.visualFocus?root.accent:nav.chosen?"#38383a":"transparent"
+            Behavior on color{Soft{}}
+        }
+        contentItem:RowLayout{
+            spacing:8
+            Glyph{icon:nav.glyph;ink:nav.chosen?root.fg:root.dim;Layout.preferredWidth:16;Layout.preferredHeight:16}
+            Txt{text:nav.text;color:nav.chosen?root.fg:root.dim;font.pixelSize:12;Layout.fillWidth:true;Layout.minimumWidth:0}
+        }
+        Accessible.name:text
+        HoverHandler{cursorShape:Qt.PointingHandCursor}
+    }
+    component SettingsTile: Button {
+        id:tile
+        required property string layoutId
+        property string summary:""
+        readonly property bool chosen:root.workspaceLayout===layoutId
+        Layout.fillWidth:true;implicitHeight:82
+        padding:11;hoverEnabled:true;focusPolicy:Qt.TabFocus
+        Accessible.name:text
+        Accessible.role:Accessible.RadioButton
+        Accessible.checked:chosen
+        onClicked:studio.setWorkspaceLayout(layoutId)
+        background:Rectangle{
+            radius:10;color:tile.chosen?"#242426":tile.hovered?"#1e1e21":"#19191b"
+            border.color:tile.visualFocus?root.accent:tile.chosen?"#6e6e70":"#353537"
+            Behavior on color{Soft{}}
+        }
+        contentItem:RowLayout{
+            spacing:12
+            Rectangle{
+                Layout.preferredWidth:100;Layout.preferredHeight:58;radius:6;color:"#111112";border.color:"#343437"
+                Canvas{
+                    anchors.fill:parent;anchors.margins:4
+                    onWidthChanged:requestPaint();onHeightChanged:requestPaint()
+                    onPaint:{
+                        const c=getContext("2d");c.reset();c.scale(width/100,height/54)
+                        function box(x,y,w,h,color){c.fillStyle=color;c.fillRect(x,y,w,h)}
+                        box(0,0,100,6,"#303033")
+                        const a=tile.layoutId==="assembly", b=tile.layoutId==="signal"
+                        const body=a?30:37, center=b?22:body
+                        box(0,9,26,body,"#29292c");box(75,9,25,body,"#29292c")
+                        box(29,9,43,body,"#1b1b1d")
+                        box(43,11,15,center-4,"#39393b")
+                        for(let i=0;i<4;i++){box(3,13+i*5,18,1,"#6b6b6d");box(78,13+i*5,16,1,"#555558")}
+                        if(a){box(0,41,100,7,"#353538");for(let i=2;i<99;i+=4)box(i,43,1,3+(i%3),"#929296")}
+                        else if(b){box(30,34,41,11,"#353538");for(let i=32;i<70;i+=3)box(i,37,1,3+(i%3),"#929296")}
+                        box(0,a?50:48,100,a?4:6,"#29292c")
+                        if(!a&&!b)for(let i=17;i<82;i+=4)box(i,50,1,2+(i%3),"#777779")
+                    }
+                }
+            }
+            ColumnLayout{
+                Layout.fillWidth:true;Layout.minimumWidth:0;spacing:4
+                Txt{text:tile.text;font.weight:Font.DemiBold;font.pixelSize:13;Layout.fillWidth:true}
+                Txt{text:tile.summary;color:root.dim;font.pixelSize:11;wrapMode:Text.WordWrap;elide:Text.ElideNone;Layout.fillWidth:true;Layout.minimumWidth:0}
+            }
+            Rectangle{
+                Layout.preferredWidth:16;Layout.preferredHeight:16;radius:8;color:"transparent"
+                border.color:tile.chosen?"#dbdbd8":"#5b5b5e"
+                Rectangle{anchors.centerIn:parent;width:8;height:8;radius:4;color:"#e4e4e2";visible:tile.chosen}
+            }
+        }
+        HoverHandler{cursorShape:Qt.PointingHandCursor}
+    }
     Sheet{
-        id:options;objectName:"settingsSheet";size:478
+        id:options;objectName:"settingsSheet";size:812
+        property int section:0
+        height:Math.min(600,root.height-52)
+        padding:0
+        background:Rectangle{
+            radius:18;color:"#141416";border.color:"#39393b"
+            Rectangle{anchors.top:parent.top;anchors.topMargin:1;anchors.horizontalCenter:parent.horizontalCenter;width:parent.width-36;height:1;color:"#22ffffff"}
+        }
         contentItem:ColumnLayout{
-            spacing:14
-            SheetTitle{title:"Project and settings";sheet:options}
+            spacing:0
             RowLayout{
-                Layout.fillWidth:true
-                Btn{text:"Open";glyph:"folder";Layout.fillWidth:true;onClicked:{options.close();openDialog.open()}}
-                Btn{text:"Save as…";glyph:"save";enabled:root.d.loaded;Layout.fillWidth:true;onClicked:{options.close();root.saveFile(true,false)}}
+                Layout.fillWidth:true;Layout.leftMargin:22;Layout.rightMargin:18;Layout.topMargin:17;Layout.bottomMargin:15
+                ColumnLayout{
+                    spacing:4;Layout.fillWidth:true
+                    Head{text:"Studio settings";font.pixelSize:19}
+                    Txt{text:"Project, local tools and workspace";color:root.dim;font.pixelSize:12}
+                }
+                Item{Layout.fillWidth:true;Layout.minimumWidth:0}
+                Btn{objectName:"settingsClose";glyph:"close";hint:"Close settings";flatLook:true;onClicked:options.close()}
             }
             Divider{}
-            Cap{text:"EXPORT"}
-            Notes{text:root.d.folder;wrapMode:Text.WrapAnywhere;maximumLineCount:3;elide:Text.ElideMiddle}
-            Btn{text:"Choose folder";glyph:"folder";onClicked:{options.close();folderDialog.open()}}
-            Divider{}
-            Cap{text:"LOCAL TRANSCRIPTION"}
-            Notes{text:root.d.model+". Large-v3 Turbo (Q5_0), Base and Small (Q5_1) are supported. Audio and lyrics stay on this computer."}
             RowLayout{
-                Btn{text:"Import model";onClicked:{options.close();modelDialog.open()}}
-                Btn{text:"Clear cache";onClicked:{studio.clearCache();options.close()}}
-            }
-            Btn{
-                objectName:"checkUpdatesButton"
-                visible:studio.updatesEnabled;enabled:studio.updatesEnabled&&!studio.checkingUpdates&&!studio.busy
-                Layout.fillWidth:true
-                text:studio.checkingUpdates?"Checking…":"Check for updates"
-                onClicked:{options.close();studio.checkUpdates()}
+                Layout.fillWidth:true;Layout.fillHeight:true;spacing:0;Layout.minimumHeight:0
+                ColumnLayout{
+                    Layout.preferredWidth:options.width<720?166:186
+                    Layout.maximumWidth:Layout.preferredWidth;Layout.minimumWidth:Layout.preferredWidth
+                    Layout.fillHeight:true;Layout.margins:12;spacing:6
+                    Cap{text:"GENERAL";Layout.leftMargin:10;Layout.topMargin:4;Layout.bottomMargin:3}
+                    SettingsNav{objectName:"settingsProject";sectionIndex:0;glyph:"file";text:"Project"}
+                    SettingsNav{objectName:"settingsExport";sectionIndex:1;glyph:"folder";text:"Export"}
+                    SettingsNav{objectName:"settingsTranscription";sectionIndex:2;glyph:"wave";text:"Local transcription"}
+                    SettingsNav{objectName:"settingsUpdates";sectionIndex:3;glyph:"reset";text:"Updates"}
+                    Item{implicitHeight:10}
+                    Cap{text:"INTERFACE";Layout.leftMargin:10;Layout.bottomMargin:3}
+                    SettingsNav{objectName:"settingsWorkspace";sectionIndex:4;glyph:"bounds";text:"Appearance"}
+                    Item{Layout.fillHeight:true}
+                    Txt{text:"ECHO LABS STUDIO";color:root.faint;font.pixelSize:10;font.letterSpacing:1.0;Layout.leftMargin:9;Layout.fillWidth:true}
+                }
+                Rectangle{Layout.preferredWidth:1;Layout.fillHeight:true;color:"#2b2b2d"}
+                StackLayout{
+                    currentIndex:options.section;Layout.fillWidth:true;Layout.fillHeight:true;Layout.minimumWidth:0;Layout.margins:20
+                    ColumnLayout{
+                        spacing:15
+                        Head{text:"Project";font.pixelSize:18;Layout.fillWidth:true}
+                        Notes{text:"Open an existing project or save a copy of the current one."}
+                        Divider{}
+                        Rectangle{
+                            Layout.fillWidth:true;implicitHeight:67;radius:9;color:"#19191b";border.color:"#303032"
+                            RowLayout{
+                                anchors.fill:parent;anchors.margins:12;spacing:12
+                                Glyph{icon:"file";ink:root.dim;Layout.preferredWidth:22;Layout.preferredHeight:22}
+                                ColumnLayout{
+                                    spacing:4;Layout.fillWidth:true;Layout.minimumWidth:0
+                                    Txt{text:root.d.loaded?root.d.title:"No project open";font.weight:Font.DemiBold;Layout.fillWidth:true}
+                                    Txt{text:root.d.projectFile||"Choose a project or track to get started.";font.pixelSize:11;color:root.dim;elide:Text.ElideMiddle;Layout.fillWidth:true}
+                                }
+                            }
+                        }
+                        RowLayout{
+                            Layout.fillWidth:true;spacing:8
+                            Btn{objectName:"settingsOpen";text:"Open project";glyph:"folder";Layout.fillWidth:true;onClicked:{options.close();openDialog.open()}}
+                            Btn{objectName:"settingsSaveAs";text:"Save as…";glyph:"save";enabled:root.d.loaded&&!studio.busy;primary:enabled;Layout.fillWidth:true;onClicked:{options.close();root.saveFile(true,false)}}
+                        }
+                        Notes{text:"Projects use .studio; existing .clsproj files can still be opened."}
+                        Item{Layout.fillHeight:true}
+                    }
+                    ColumnLayout{
+                        spacing:15
+                        Head{text:"Export";font.pixelSize:18;Layout.fillWidth:true}
+                        Notes{text:"Choose the folder where exported videos are saved."}
+                        Divider{}
+                        Cap{text:"OUTPUT FOLDER"}
+                        Rectangle{
+                            Layout.fillWidth:true;implicitHeight:45;radius:8;color:"#101112";border.color:"#353538"
+                            RowLayout{
+                                anchors.fill:parent;anchors.leftMargin:11;anchors.rightMargin:5;spacing:8
+                                Glyph{icon:"folder";ink:root.dim;Layout.preferredWidth:17;Layout.preferredHeight:17}
+                                CodeText{
+                                    id:outputPath;objectName:"settingsOutputPath";text:root.d.folder;elide:Text.ElideMiddle;Layout.fillWidth:true;Layout.minimumWidth:0
+                                    ToolTip.visible:outputHover.hovered;ToolTip.text:root.d.folder;ToolTip.delay:420
+                                    HoverHandler{id:outputHover}
+                                }
+                                Rectangle{implicitHeight:22;implicitWidth:1;color:"#343437"}
+                                Btn{objectName:"settingsBrowse";glyph:"folder";text:"Browse";hint:"Choose export folder";flatLook:true;implicitHeight:34;onClicked:{options.close();folderDialog.open()}}
+                            }
+                        }
+                        Notes{text:"1080 × 1920  ·  60 FPS  ·  MP4 / H.264 / AAC"}
+                        Item{Layout.fillHeight:true}
+                    }
+                    ColumnLayout{
+                        spacing:15
+                        Head{text:"Local transcription";font.pixelSize:18;Layout.fillWidth:true}
+                        Notes{text:"Manage the model used to recognize audio. Audio and lyrics stay on this computer."}
+                        Divider{}
+                        Rectangle{
+                            Layout.fillWidth:true;implicitHeight:74;radius:9;color:"#19191b";border.color:"#303032"
+                            RowLayout{
+                                anchors.fill:parent;anchors.margins:12;spacing:12
+                                Rectangle{
+                                    Layout.preferredWidth:36;Layout.preferredHeight:36;radius:8;color:"#262629"
+                                    Glyph{anchors.centerIn:parent;icon:"wave";ink:root.dim;width:20;height:20}
+                                }
+                                ColumnLayout{
+                                    Layout.fillWidth:true;Layout.minimumWidth:0;spacing:5
+                                    Txt{text:root.d.model;font.weight:Font.DemiBold;font.pixelSize:13;Layout.fillWidth:true}
+                                    RowLayout{
+                                        spacing:6
+                                        Rectangle{implicitHeight:7;implicitWidth:7;radius:4;color:root.d.model!=="Model unavailable"?"#95ae9c":"#d5a477"}
+                                        Txt{text:root.d.model!=="Model unavailable"?"Detected locally":"Import required";color:root.dim;font.pixelSize:11;Layout.fillWidth:true}
+                                    }
+                                }
+                            }
+                        }
+                        RowLayout{
+                            Layout.fillWidth:true;spacing:8
+                            Btn{objectName:"settingsImport";text:"Import model";glyph:"plus";enabled:!studio.busy;Layout.fillWidth:true;onClicked:{options.close();modelDialog.open()}}
+                            Btn{objectName:"settingsClearCache";text:"Clear cache";flatLook:true;enabled:!studio.busy;onClicked:{studio.clearCache();options.close()}}
+                        }
+                        Notes{text:"Whisper Large-v3 Turbo (Q5_0), Base and Small (Q5_1) are supported."}
+                        Item{Layout.fillHeight:true}
+                    }
+                    Flickable{
+                        id:updateScroll;clip:true;contentWidth:width;contentHeight:updateList.implicitHeight
+                        boundsBehavior:Flickable.StopAtBounds;interactive:contentHeight>height
+                        ScrollBar.vertical:ScrollBar{}
+                        ColumnLayout{
+                            id:updateList;width:updateScroll.width-8
+                            spacing:10
+                            Head{text:"Updates";font.pixelSize:18;Layout.fillWidth:true}
+                            Notes{text:"Check for an official Echo Labs Studio release on GitHub."}
+                            Divider{}
+                            Rectangle{
+                                Layout.fillWidth:true;implicitHeight:68;radius:9;color:"#19191b";border.color:"#303032"
+                                RowLayout{
+                                    anchors.fill:parent;anchors.margins:12;spacing:10
+                                    ColumnLayout{
+                                        Layout.fillWidth:true;spacing:4
+                                        Txt{text:"Installed version";color:root.dim;font.pixelSize:12}
+                                        Head{text:Qt.application.version;font.pixelSize:17}
+                                    }
+                                    Item{Layout.fillWidth:true;Layout.minimumWidth:0}
+                                    Btn{
+                                        objectName:"checkUpdatesButton";glyph:"reset"
+                                        enabled:studio.updatesEnabled&&!studio.checkingUpdates&&!studio.busy
+                                        text:studio.checkingUpdates?"Checking…":"Check for updates"
+                                        onClicked:{options.close();studio.checkUpdates()}
+                                    }
+                                }
+                            }
+                            Cap{text:"OFFICIAL UPDATE SOURCE"}
+                            CodeText{
+                                objectName:"settingsUpdateSource";text:studio.updateSource;elide:Text.ElideMiddle;Layout.fillWidth:true;Layout.minimumWidth:0
+                                ToolTip.visible:sourceHover.hovered;ToolTip.text:studio.updateSource
+                                HoverHandler{id:sourceHover}
+                            }
+                            Divider{}
+                            Check{
+                                objectName:"settingsAutoUpdates";text:"Check automatically";enabled:studio.updatesEnabled
+                                checked:studio.automaticUpdates;onToggled:studio.automaticUpdates=checked
+                            }
+                            Notes{text:studio.updatesEnabled?"First check 20 seconds after startup, then every 6 hours (4 times a day). You can always check manually.":"Update checks are disabled in this build."}
+                            Notes{text:studio.lastUpdateStatus!==""?studio.lastUpdateStatus:"No update check completed yet."}
+                            Btn{
+                                objectName:"settingsInstallUpdate";primary:true;glyph:"arrow";Layout.alignment:Qt.AlignRight
+                                visible:typeof studio.updateAvailableVersion==="string"&&studio.updateAvailableVersion!==""
+                                enabled:visible&&!studio.checkingUpdates&&!studio.busy
+                                text:visible?"Update to "+studio.updateAvailableVersion:"Update"
+                                onClicked:{const version=studio.updateAvailableVersion;options.close();root.requestUpdate(version)}
+                            }
+                        }
+                    }
+                    ColumnLayout{
+                        spacing:10
+                        Head{text:"Workspace layout";font.pixelSize:18;Layout.fillWidth:true}
+                        Notes{text:"Select the editor layout. Project data, video style and playback position stay unchanged."}
+                        SettingsTile{objectName:"layoutStudio";layoutId:"studio";text:"Studio";summary:"Classic side panels and integrated transport."}
+                        SettingsTile{objectName:"layoutAssembly";layoutId:"assembly";text:"Assembly Desk";summary:"Full-width timeline above the transport controls."}
+                        SettingsTile{objectName:"layoutSignal";layoutId:"signal";text:"Signal Matrix";summary:"Waveform and timing dock directly below the preview."}
+                        Item{Layout.fillHeight:true}
+                    }
+                }
             }
         }
     }

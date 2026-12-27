@@ -40,6 +40,8 @@ Studio::Studio(QObject *parent):QObject(parent) {
     autoChecks=preference.value("automaticUpdates",true).toBool();
     p.style=Style::from(QSettings().value("style").toMap()).forNewTrack();
     previewVolume=qBound(0,QSettings().value("previewVolume",100).toInt(),100);
+    const auto layout=QSettings().value("workspaceLayout", "studio").toString();
+    if(layout=="assembly"||layout=="signal")workspaceMode=layout;
     timer.setInterval(12);timer.setTimerType(Qt::PreciseTimer);
     connect(&timer,&QTimer::timeout,this,&Studio::pulse);announce();
     updateTimer.setInterval(6*60*60*1000);
@@ -54,6 +56,13 @@ Studio::~Studio(){
     stopAudio();job.cancel();if(worker.joinable())worker.join();
     QSettings().setValue("style",p.style.settings());
     QSettings().setValue("previewVolume",previewVolume);
+}
+void Studio::setWorkspaceLayout(QString layout){
+    if(layout!="studio"&&layout!="assembly"&&layout!="signal")return;
+    QSettings().setValue("workspaceLayout",layout);
+    if(workspaceMode==layout)return;
+    workspaceMode=layout;
+    Q_EMIT workspaceLayoutChanged();
 }
 QQuickItem *Studio::pickerSurface() const {
     // Popup.Window and Popup.Item use different parents across Qt 6.8 builds.

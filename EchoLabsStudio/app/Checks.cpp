@@ -9,6 +9,7 @@
 #include <QJsonObject>
 #include <QImage>
 #include <QMouseEvent>
+#include <QSettings>
 #include <cmath>
 
 namespace {
@@ -124,7 +125,83 @@ struct Checks : QObject {
         if(!obj||!QMetaObject::invokeMethod(obj,"click")){write("button failed");finish(11);return;}
         write("create clicked");
     }
+    // Exercise the real settings buttons and the live waveform (not a mock layout).
+    bool workspaceEquals(const QString &name,const char *host,QQuickItem *range,Preview *preview){
+        return window->property("workspaceLayout").toString()==name&&
+            range&&range->parentItem()&&range->parentItem()->objectName()==host&&
+            window->findChild<Preview*>("preview")==preview&&
+            QSettings().value("workspaceLayout").toString()==name;
+    }
+    void checkWorkspace(){
+        auto *range=qobject_cast<QQuickItem*>(control("rangeBar"));
+        auto *preview=window->findChild<Preview*>("preview");
+        auto *create=control("createButton");
+        auto *save=control("saveProjectButton");
+        if(!range||!preview||!create||!save){finish(71);return;}
+        const bool loaded=s->info().value("loaded").toBool();
+        if(create->property("text").toString()!="Create"||save->property("enabled").toBool()!=loaded){finish(71);return;}
+        if(window->width()>=1050&&save->property("text").toString()!="Save project"){finish(71);return;}
+        if(loaded){
+            if(!s->edit(-1,"0.2","0.7","Workspace fixture")){finish(71);return;}
+            s->style("motion",37);s->seek(350);
+        }
+        const auto text=cls::serializeLines(s->project().lines);
+        const auto style=s->project().style.settings();
+        const auto clip=s->project().clip;
+        const int position=s->position();
+        if(!click("settingsButton")||!control("settingsSheet")->property("visible").toBool()){finish(72);return;}
+        QTimer::singleShot(200,this,[=,this]{
+            auto *close=qobject_cast<QQuickItem*>(control("settingsClose"));
+            if(!close||close->mapToScene(QPointF(close->width(),0)).x()<window->width()/2+150){finish(81);return;}
+            image("project-settings");
+            for(const auto &[section,action]:std::initializer_list<std::pair<const char*,const char*>>{
+                    {"settingsProject", "settingsOpen"},{"settingsExport","settingsBrowse"},
+                    {"settingsTranscription","settingsImport"},{"settingsUpdates","checkUpdatesButton"},
+                    {"settingsWorkspace","layoutAssembly"}}){
+                if(!click(section)||!control(action)->property("visible").toBool()){finish(72);return;}
+            }
+            if(!click("layoutStudio")||!workspaceEquals("studio","inlineWaveHost",range,preview)){finish(73);return;}
+            if(!click("layoutAssembly")||!workspaceEquals("assembly","assemblyWaveHost",range,preview)){finish(74);return;}
+            QTimer::singleShot(180,this,[=,this]{
+                image("workspace-settings");
+                if(!click("settingsClose")){finish(76);return;}
+                QTimer::singleShot(180,this,[=,this]{
+                    if(control("settingsSheet")->property("visible").toBool()||range->width()<40){finish(76);return;}
+                    image("assembly-workspace");
+                    if(!click("settingsButton")||!click("settingsWorkspace")||!click("layoutSignal")||
+                            !workspaceEquals("signal","signalWaveHost",range,preview)){finish(75);return;}
+                    if(!click("settingsClose")){finish(76);return;}
+                    QTimer::singleShot(180,this,[=,this]{
+                        if(control("settingsSheet")->property("visible").toBool()||range->width()<40){finish(76);return;}
+                        if(cls::serializeLines(s->project().lines)!=text||s->project().style.settings()!=style||
+                                s->project().clip.start!=clip.start||s->project().clip.length!=clip.length||
+                                s->position()!=position){finish(77);return;}
+                        if(loaded){
+                            auto path=dir.filePath("save-toolbar.studio");
+                            if(!s->save(path)){finish(78);return;}
+                            s->setTag("Workspace preserved","QA");
+                            if(!click("saveProjectButton")||s->info().value("dirty").toBool()||
+                                    !QFileInfo::exists(path)){finish(78);return;}
+                            if(!checkRange()){finish(80);return;}
+                        }
+                        write("workspace controls, same preview and waveform, settings persisted and project intact");
+                        QTimer::singleShot(200,this,[this]{image("signal-workspace");finish(0);});
+                    });
+                });
+            });
+        });
+    }
     void start(){
+        if(has("--expect-workspace")&&window->property("workspaceLayout").toString()!=opt("--expect-workspace")){finish(79);return;}
+        if(has("--workspace-check")&&opt("--input").isEmpty()){checkWorkspace();return;}
+        if(has("--settings-screen")){
+            const auto part=opt("--settings-screen");
+            const auto section=QHash<QString,QByteArray>{{"project","settingsProject"},{"export","settingsExport"},
+                {"transcription","settingsTranscription"},{"updates","settingsUpdates"},
+                {"appearance","settingsWorkspace"}}.value(part);
+            if(section.isEmpty()||!click("settingsButton")||!click(section.constData())){finish(82);return;}
+            QTimer::singleShot(300,this,[this,part]{image("settings-"+part);finish(0);});return;
+        }
         if(!opt("--input").isEmpty())open(opt("--input"));
         else{image("empty");finish(0);}
     }
@@ -390,6 +467,7 @@ struct Checks : QObject {
         write(QString("loaded duration=%1 recovered=%2 title=%3 artist=%4 rows=%5 start=%6 length=%7")
             .arg(p.duration()).arg(p.audio->recovered).arg(p.title,p.artist).arg(p.lines.size()).arg(p.clip.start).arg(p.clip.length));
         if(has("--expect-error")){finish(12);return;}
+        if(has("--workspace-check")){checkWorkspace();return;}
         if(phase==0&&has("--expect-coal")&&(p.style.palette!="coal"||p.clip.automatic||p.clip.start||p.clip.length!=p.duration())){finish(59);return;}
         if(phase==0&&has("--legacy")&&(p.style.palette!="blood"||p.style.videoTemplate!="terminal")){finish(60);return;}
         if(phase==0&&has("--menu-check")&&!checkMenu()){finish(62);return;}

@@ -34,6 +34,7 @@ class Studio : public QObject {
     Q_PROPERTY(QString updateAvailableVersion READ updateAvailableVersion NOTIFY updatesChanged)
     bool checking=false,autoChecks=true;
     QString updateState="Not checked yet";
+    Q_PROPERTY(QString workspaceLayout READ workspaceLayout NOTIFY workspaceLayoutChanged)
     cls::ReleaseInfo pendingUpdate;
     QTimer updateTimer,firstUpdateTimer;
     void scheduleAutomaticChecks();
@@ -52,6 +53,7 @@ class Studio : public QObject {
     std::unique_ptr<cls::Playback> monitor;
     QString audioLabel="System audio output";
     int previewVolume=100;
+    QString workspaceMode="studio";
     void openOutput(bool nativeOnly,QString diagnostic);
     void soundInfo(QString text);
     std::jthread worker;
@@ -75,6 +77,8 @@ public:
     QVariantMap info() const {return view;}
     QString result()const{return lastOutput;}
     bool busy()const{return inTask;}
+    QString workspaceLayout()const{return workspaceMode;}
+    Q_INVOKABLE void setWorkspaceLayout(QString layout);
     bool playing()const{return isPlaying;}
     int position()const{return at;}
     int progress()const{return percent;}
@@ -135,6 +139,7 @@ Q_SIGNALS:
     void taskChanged();
     void outputChanged();
     void updatesChanged();
+    void workspaceLayoutChanged();
     void updateAvailable(QString version);
     void message(QString text,bool error);
     void loaded();

@@ -161,14 +161,16 @@ double reveal(const Piece &p,double ms,int speed){
     if(ms<p.start)return 0.;
     if(ms>=p.end)return 1.;
     const double span=std::max(1,p.end-p.start);
-    const double duration=std::clamp(std::min(.70*span,80.*p.display.size())*
+    // Use a single rate curve with fourfold separation between 50 and 200%.
+    // Even the slowest setting finishes inside the original word interval.
+    const double duration=std::clamp(std::min(.48*span,90.*p.display.size())*
         100./std::clamp(speed,50,200),1.,std::max(1.,span*.96));
     return std::clamp((ms-p.start)/duration,0.,1.);
 }
 int visibleCount(const Piece &p,double ms,int speed){
     if(ms<p.start||p.display.isEmpty())return 0;
     const int size=int(p.display.size());
-    int count=std::min(size,1+int(size*reveal(p,ms,speed)));
+    int count=std::min(size,1+int((size-1)*reveal(p,ms,speed)));
     if(count<size&&p.display[count].isLowSurrogate())++count;
     return count;
 }

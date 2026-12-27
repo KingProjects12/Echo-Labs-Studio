@@ -30,6 +30,12 @@ int main(int argc,char **argv){
         VERIFY(visibleCount(bit,1000,speed)==1);
         VERIFY(visibleCount(bit,1683.34,speed)==bit.display.size());
     }
+    // A speed of 200% must finish in about one quarter of a word interval,
+    // while 50% is still typing. Never slide the next word or hide the first glyph.
+    VERIFY(visibleCount(bit,1175,200)==bit.display.size());
+    VERIFY(visibleCount(bit,1175,50)<=4);
+    VERIFY(visibleCount(bit,1336,100)==bit.display.size());
+    VERIFY(visibleCount(bit,1660,50)<bit.display.size());
     Scene scene;
     for(const auto &name:Style::templates()){
         p.style.videoTemplate=name;

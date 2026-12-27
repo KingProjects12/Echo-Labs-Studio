@@ -17,3 +17,7 @@ Linux Qt 6.8.2 passed the timeline, project, 100-look appearance, timing-and-orb
 ## Stage 3 · Restore Turbo model selection (CPU)
 
 Reconstructed the bundled Large-v3 Turbo Q5_0 default, exact known byte count and SHA-256 verification, import acceptance, truthful CPU label, and isolated cache version. The legacy multilingual model fallback remains. Added a model selection regression test; it failed on the previous tree and passed after the change. The timeline, project, timing-and-orbit and alignment tests also passed. A real Turbo CPU transcription on generated speech was started and reached inference. Vulkan worker integration, transcript accuracy assessment, updater and full Windows rebuild remain pending. The accepted binary package remains untouched.
+
+## Stage 4 · Worker protocol and release metadata
+
+Reconstructed isolated GPU worker with bounded JSON request/result, progress and cancellation; Windows editor tries Vulkan and falls back to CPU on worker failure. CPU and Vulkan builds use distinct compile settings. The native worker protocol regression test passed (including malformed PCM length/response rejection), and the Windows EchoSpeech target cross-compiled. Actual RTX execution is not verified. Release parser now requires an exact SHA-256 digest and bounded ZIP size from matching GitHub metadata; the red/green release test passed. Download/install, automatic scheduling, Windows editor integration and remaining full verification are still pending. No new binaries are published.

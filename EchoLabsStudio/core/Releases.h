@@ -15,6 +15,8 @@ struct ReleaseInfo {
     Status status=Invalid;
     QString version;
     QUrl archive;
+    QString sha256;
+    qint64 size=0;
 };
 inline constexpr int releaseBodyLimit=2*1024*1024;
 ReleaseInfo parseRelease(const ReleaseSource &source,const QString &installed,const QByteArray &response);

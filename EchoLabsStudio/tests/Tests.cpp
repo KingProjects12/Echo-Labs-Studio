@@ -2,6 +2,7 @@
 #include "audio/Playback.h"
 #include "core/Releases.h"
 #include "speech/Recognize.h"
+#include "speech/Worker.h"
 #include "render/Colors.h"
 #include <cmath>
 #include <cstring>
@@ -30,7 +31,19 @@ int main(int argc,char **argv){
     QTemporaryDir tmp;
     try{
         CHECK(tmp.isValid());QString name=app.arguments().value(1);
-        if(name=="turbo-model"){
+        if(name=="worker-protocol"){
+            auto audio=std::make_shared<Audio>();audio->mono=tmp.filePath("source.pcm");audio->ms=1000;audio->hash=QString(64,'a');
+            saveAtomic(audio->mono,QByteArray(32000,0));audio->levels.fill(Level{.25f,.5f,.75f},100);
+            auto p=fromAudio(audio);p.clip.set(100,300,1000,false);p.language="en";
+            auto request=workerRequest(p,"model.bin");CHECK(request["model"].toString()=="model.bin");
+            auto copy=parseWorkerRequest(request);CHECK(copy.audio && copy.audio->mono==p.audio->mono && copy.audio->ms==1000);
+            CHECK(copy.clip.start==100 && copy.clip.length==300 && copy.language=="en" && copy.hash==p.hash);
+            CHECK(copy.audio->levels.size()==100 && std::abs(copy.audio->levels[0].energy-.25f)<.001f);
+            auto bad=request;bad["duration"]=2000;CHECK(rejects([&]{parseWorkerRequest(bad);}));
+            Speech result{{estimated("Test words",120,290,"whisper")},"en",100,false};
+            auto decoded=parseWorkerResult(workerResult(result),1000);CHECK(serializeLines(decoded.rows)==serializeLines(result.rows)&&decoded.start==100&&decoded.language=="en");
+            CHECK(rejects([&]{parseWorkerResult(workerResult(result),200);}));
+        }else if(name=="turbo-model"){
             auto path=tmp.filePath("ggml-large-v3-turbo-q5_0.bin");
             QFile model(path);CHECK(model.open(QIODevice::WriteOnly));CHECK(model.resize(574041195));model.close();
             qputenv("CLS_MODEL",path.toUtf8());
@@ -66,14 +79,17 @@ int main(int argc,char **argv){
             CHECK(source.latest().toString()=="https://api.github.com/repos/offline-fixture/example/releases/latest");
             const QString file="Echo.Labs.Studio-0.10.0-Windows-x64.zip";
             const QString url="https://github.com/offline-fixture/example/releases/download/v0.10.0/"+file;
-            QJsonObject asset{{"name",file},{"size",123456},{"state","uploaded"},{"browser_download_url",url}};
+            QJsonObject asset{{"name",file},{"size",123456},{"state","uploaded"},{"browser_download_url",url},{"digest","sha256:"+QString(64,'a')}};
             QJsonObject release{{"tag_name","v0.10.0"},{"published_at","2026-01-01T00:00:00Z"},
                                 {"draft",false},{"prerelease",false},{"assets",QJsonArray{asset}}};
             auto json=[](QJsonObject obj){return QJsonDocument(obj).toJson(QJsonDocument::Compact);};
             auto parse=[&](const QJsonObject &obj){return parseRelease(source,"0.9.2",json(obj));};
             CHECK(parseRelease(unconfirmed,"0.9.2",json(release)).status==R::Disabled);
             const auto ok=parse(release);
-            CHECK(ok.status==R::Available&&ok.archive==QUrl(url)&&ok.version=="0.10.0");
+            CHECK(ok.status==R::Available&&ok.archive==QUrl(url)&&ok.version=="0.10.0"&&ok.size==123456&&ok.sha256==QString(64,'a'));
+            for(const QString &digestValue:QStringList{"","sha256:wrong","md5:"+QString(32,'a')}){
+                auto pkg=asset;pkg["digest"]=digestValue;auto bad=release;bad["assets"]=QJsonArray{pkg};CHECK(parse(bad).status==R::Invalid);
+            }
             for(const QString &current:QStringList{"0.10.0","1.0.0","0.11.10"}){
                 const auto r=parseRelease(source,current,json(release));CHECK(r.status==R::Current&&r.archive.isEmpty());
             }

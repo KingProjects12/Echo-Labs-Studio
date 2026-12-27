@@ -44,6 +44,7 @@ ReleaseInfo parseRelease(const ReleaseSource &source,const QString &installed,co
     const QRegularExpression package(
         QStringLiteral(R"(\AEcho[._ -]?Labs[._ -]?Studio[._ -]v?)")+QRegularExpression::escape(id)+
         QStringLiteral(R"([._ -]Windows[._ -]x64\.zip\z)"),QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression digestPattern(QStringLiteral("^sha256:([a-fA-F0-9]{64})$"));
     const auto list=data["assets"].toArray();
     for(const auto &entry:list){
         auto asset=entry.toObject();
@@ -53,7 +54,10 @@ ReleaseInfo parseRelease(const ReleaseSource &source,const QString &installed,co
         QUrl expected("https://github.com");
         expected.setPath("/"+source.repository+"/releases/download/"+tag+"/"+name);
         auto actual=QUrl::fromEncoded(asset["browser_download_url"].toString().toUtf8(),QUrl::StrictMode);
-        if(actual.isValid()&&actual.toEncoded()==expected.toEncoded())return {ReleaseInfo::Available,id,expected};
+        auto digest=digestPattern.match(asset["digest"].toString());
+        const auto size=asset["size"].toInteger();
+        if(actual.isValid()&&actual.toEncoded()==expected.toEncoded()&&digest.hasMatch()&&size>0&&size<=4LL*1024*1024*1024)
+            return {ReleaseInfo::Available,id,expected,digest.captured(1).toLower(),size};
     }
     return {};
 }

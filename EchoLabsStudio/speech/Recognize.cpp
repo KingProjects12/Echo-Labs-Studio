@@ -1,4 +1,5 @@
 #include "speech/Recognize.h"
+#include "speech/Worker.h"
 #include "whisper.h"
 #include <QCoreApplication>
 #include <QFileInfo>
@@ -9,6 +10,11 @@
 #include <QSet>
 #include <QElapsedTimer>
 #include <QRegularExpression>
+#include <QTemporaryDir>
+#include <optional>
+#ifdef CLS_ASR_VULKAN_WORKER
+#include "ggml-backend.h"
+#endif
 #include <cmath>
 #include <mutex>
 
@@ -301,6 +307,39 @@ static Lines segments(whisper_context *ctx,int origin,int limit,int voiceOnset) 
     }
     return rows;
 }
+#if defined(Q_OS_WIN) && !defined(CLS_ASR_VULKAN_WORKER)
+static std::optional<Speech> tryVulkanWorker(const Project &p,const QString &model,const Job &job,bool fresh){
+    if(qEnvironmentVariable("CLS_ASR")=="cpu")return std::nullopt;
+    const auto program=QCoreApplication::applicationDirPath()+"/EchoSpeech.exe";
+    if(!QFileInfo(program).isFile())return std::nullopt;
+    QTemporaryDir tmp;if(!tmp.isValid())return std::nullopt;
+    const auto requestFile=tmp.filePath("speech.json");auto request=workerRequest(p,model);request["fresh"]=fresh;
+    saveAtomic(requestFile,QJsonDocument(request).toJson(QJsonDocument::Compact));
+    QProcess process;process.setProgram(program);process.setArguments({"--pcm",requestFile});
+    process.setProcessChannelMode(QProcess::SeparateChannels);process.start();
+    if(!process.waitForStarted(4000))return std::nullopt;
+    QElapsedTimer timer;timer.start();QByteArray pending,errors;std::optional<Speech> result;
+    auto collect=[&]{
+        pending+=process.readAllStandardOutput();errors+=process.readAllStandardError();
+        if(pending.size()>32*1024*1024||errors.size()>4*1024*1024)throw Error("Vulkan worker response exceeds bounds.");
+        for(int at;(at=pending.indexOf('\n'))>=0;){
+            auto line=pending.left(at);pending.remove(0,at+1);auto doc=QJsonDocument::fromJson(line);
+            if(!doc.isObject())throw Error("Invalid Vulkan worker response.");
+            auto item=doc.object();if(item["result"].isObject())result=parseWorkerResult(item["result"].toObject(),p.duration());
+            else if(item["progress"].isDouble())job.report(item["label"].toString("Vulkan transcription"),item["progress"].toInt());
+        }
+    };
+    try{
+        while(process.state()!=QProcess::NotRunning){job.check();process.waitForFinished(75);collect();if(timer.elapsed()>1800000)throw Error("Vulkan worker timed out.");}
+        collect();job.check();
+    }catch(const Cancelled &){process.kill();process.waitForFinished(3000);throw;}
+    catch(const Error &){process.kill();process.waitForFinished(3000);return std::nullopt;}
+    if(process.exitStatus()!=QProcess::NormalExit||process.exitCode()!=0||!result)return std::nullopt;
+    int origin=p.clip.automatic?result->start:p.clip.start,stop=qMin(p.duration(),origin+p.clip.length);
+    for(const auto &row:result->rows)if(row.begin<origin||row.end>stop)return std::nullopt;
+    return result;
+}
+#endif
 Speech recognize(const Project &p,const Job &job,bool fresh){
     if(!p.audio)throw Error("Select a track.");
     static std::once_flag once;
@@ -338,6 +377,11 @@ Speech recognize(const Project &p,const Job &job,bool fresh){
         }catch(const Error&){}
     }
     saved.close();
+#if defined(Q_OS_WIN) && !defined(CLS_ASR_VULKAN_WORKER)
+    job.report("Checking Vulkan support",3);
+    try{if(auto result=tryVulkanWorker(p,file,job,fresh)){note("Local transcription completed in Vulkan worker");return *result;}}
+    catch(const Error &){note("Vulkan worker unavailable, using CPU");}
+#endif
     auto map=voiceMap(p,job,file);
     if(map.available&&map.spans.isEmpty())return {};
     int voice=map.available?map.spans.constFirst().first:p.clip.start;
@@ -346,8 +390,13 @@ Speech recognize(const Project &p,const Job &job,bool fresh){
     if(!map.available)map.spans={{origin,stop,true}};
     auto runs=splitLong(p,map.spans,origin,stop);
     if(runs.isEmpty())return {};
-    job.report("Loading Whisper on the CPU",29);
     auto cp=whisper_context_default_params();cp.use_gpu=false;
+#ifdef CLS_ASR_VULKAN_WORKER
+    if(!ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_GPU)&&!ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_IGPU))throw Error("No suitable Vulkan device.");
+    cp.use_gpu=true;job.report("Loading Whisper · Vulkan",29);
+#else
+    job.report("Loading Whisper on the CPU",29);
+#endif
     using Context=std::unique_ptr<whisper_context,decltype(&whisper_free)>;
     auto loadModel=[&](const QString &path){
         QFile f(path);if(!f.open(QIODevice::ReadOnly))throw Error("Cannot open the Whisper model.");

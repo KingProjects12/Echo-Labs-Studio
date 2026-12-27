@@ -134,10 +134,10 @@ void Studio::announce(bool dirty){
         {"dirty",changedSinceSave},{"hasText",p.hasText()},{"recovered",p.audio&&p.audio->recovered}};
     Q_EMIT changed();
 }
-void Studio::launch(QString name,Task task){
+void Studio::launch(QString name,Task task,bool update){
     if(inTask)return;
     pause(); if(worker.joinable())worker.join();
-    inTask=true;percent=0;stage=name;
+    inTask=true;installingUpdate=update;percent=0;stage=name;
     job=Job{};
     job.progress=[this](QString label,int n){
         QMetaObject::invokeMethod(this,[this,label,n]{
@@ -146,26 +146,30 @@ void Studio::launch(QString name,Task task){
         },Qt::QueuedConnection);
     };
     Q_EMIT taskChanged();
-    worker=std::jthread([this,work=std::move(task),active=job]{
-        Done finish;
+    worker=std::jthread([this,work=std::move(task),active=job,update]{
+        Done finish;bool failed=false;
         try{
             finish=work(active);
         }catch(const Cancelled &){
-            finish=[this]{Q_EMIT message("Canceled. Existing files are safe.",false);};
+            failed=true;finish=[this,update]{if(update)Q_EMIT updateCheckStatus("Update canceled. Existing files are safe.",false,true);else Q_EMIT message("Canceled. Existing files are safe.",false);};
         }catch(const std::exception &ex){
             QString reason=QString::fromUtf8(ex.what());
-            finish=[this,reason]{problem(reason);};
+            failed=true;finish=[this,reason,update]{if(update)Q_EMIT updateCheckStatus(reason,true,true);else problem(reason);};
         }catch(...){
-            finish=[this]{problem("Processing failed. Try a different clip.");};
+            failed=true;finish=[this,update]{if(update)Q_EMIT updateCheckStatus("Update failed. Existing files are safe.",true,true);else problem("Processing failed. Try a different clip.");};
         }
-        QMetaObject::invokeMethod(this,[this,finish=std::move(finish)]{
-            inTask=false;percent=0;stage.clear();Q_EMIT taskChanged();
+        QMetaObject::invokeMethod(this,[this,finish=std::move(finish),update,failed]{
+            if(update&&!failed){
+                percent=100;stage="Starting updated Studio…";Q_EMIT taskChanged();
+                if(finish)finish();return;
+            }
+            inTask=false;installingUpdate=false;percent=0;stage.clear();Q_EMIT taskChanged();
             if(finish)finish();
         },Qt::QueuedConnection);
     });
 }
 void Studio::cancel(){
-    if(inTask){job.cancel();stage="Canceling…";Q_EMIT taskChanged();}
+    if(inTask&&(!installingUpdate||percent<100)){job.cancel();stage="Canceling…";Q_EMIT taskChanged();}
 }
 void Studio::opened(Project next,QString file){
     stopAudio();at=0;soundInfo("System audio output");p=std::move(next);projectFile=file;changedSinceSave=false;
@@ -445,8 +449,9 @@ void Studio::setAutomaticUpdates(bool enable){
 void Studio::checkUpdates(){startUpdateCheck(true);}
 void Studio::startUpdateCheck(bool interactive){
     const auto source=ReleaseSource::compiled();
-    if(!source.enabled()||checking||(interactive&&inTask)||(!interactive&&!autoChecks))return;
+    if(!source.enabled()||checking||installingUpdate||(interactive&&inTask)||(!interactive&&!autoChecks))return;
     pendingUpdate={};checking=true;updateState="Checking GitHub Releases…";Q_EMIT updatesChanged();
+    if(interactive)Q_EMIT updateCheckStatus(updateState,false,false);
     // Query metadata only. Download/install always requires explicit user action.
     auto network=new QNetworkAccessManager(this);
     QNetworkRequest request(source.latest());
@@ -480,12 +485,23 @@ void Studio::startUpdateCheck(bool interactive){
         }
         Q_EMIT updatesChanged();
         if(result.status==ReleaseInfo::Available)Q_EMIT updateAvailable(result.version);
-        else if(interactive)Q_EMIT message(updateState,result.status==ReleaseInfo::NetworkError||result.status==ReleaseInfo::Invalid);
+        else if(interactive)Q_EMIT updateCheckStatus(updateState,result.status==ReleaseInfo::NetworkError||result.status==ReleaseInfo::Invalid,true);
     });
 }
 void Studio::openUpdate(){
     if(!updatesEnabled()||pendingUpdate.archive.isEmpty())return;
     if(!QDesktopServices::openUrl(pendingUpdate.archive))problem("Could not open the link in your browser.");
+}
+void Studio::qaOfferUpdate(){
+    // Only the isolated QA runner can inject this deliberately invalid metadata.
+    // downloadUpdate rejects the non-GitHub URL before any network request.
+    if(!QCoreApplication::arguments().contains("--qa")||inTask)return;
+    pendingUpdate={ReleaseInfo::Available,"0.10.0",QUrl("https://invalid.invalid/fixture.zip"),QString(64,'0'),1};
+    Q_EMIT updatesChanged();Q_EMIT updateAvailable(pendingUpdate.version);
+}
+void Studio::finishUpdateFailure(QString text,bool problem){
+    inTask=false;installingUpdate=false;percent=0;stage.clear();Q_EMIT taskChanged();
+    Q_EMIT updateCheckStatus(text,problem,true);
 }
 void Studio::installUpdate(QString version){
     if(inTask||checking||!updatesEnabled())return;
@@ -504,14 +520,14 @@ void Studio::installUpdate(QString version){
         const auto marker=QDir(folder).filePath(".echo-update-ready-"+QUuid::createUuid().toString(QUuid::WithoutBraces));
         QStringList args{"--update-ready",marker};if(!project.isEmpty())args<<"--project"<<project;
         return [this,program,folder,marker,args]{
-            if(!QProcess::startDetached(program,args,folder)){problem("The new version could not start. The previous installation is intact.");return;}
+            if(!QProcess::startDetached(program,args,folder)){finishUpdateFailure("The new version could not start. The previous installation is intact.",true);return;}
             auto guardTimer=new QTimer(this);guardTimer->setInterval(200);auto attempts=std::make_shared<int>(0);
             connect(guardTimer,&QTimer::timeout,this,[this,guardTimer,marker,attempts]{
                 if(QFileInfo(marker).isFile()){QFile::remove(marker);guardTimer->stop();guardTimer->deleteLater();QCoreApplication::quit();}
-                else if(++*attempts>=100){guardTimer->stop();guardTimer->deleteLater();problem("The new version could not start. The previous installation is intact.");}
+                else if(++*attempts>=100){guardTimer->stop();guardTimer->deleteLater();finishUpdateFailure("The new version could not start. The previous installation is intact.",true);}
             });guardTimer->start();
         };
-    });
+    },true);
 }
 void Studio::clearCache(){
     if(inTask)return;

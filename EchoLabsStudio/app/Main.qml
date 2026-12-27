@@ -57,6 +57,21 @@ ApplicationWindow {
     property bool afterSave: false
     property bool updateIslandActive: false
     property string updateIslandVersion: ""
+    property string updateIslandText: ""
+    property bool updateIslandError: false
+    property bool updateIslandChecking: false
+    property bool updateIslandInstalling: false
+    readonly property bool updateIslandOffer: updateIslandVersion !== ""
+    function showUpdateStatus(value,problem,finished) {
+        updateIslandVersion=""
+        updateIslandInstalling=false
+        updateIslandText=value
+        updateIslandError=problem
+        updateIslandChecking=!finished
+        updateIslandActive=true
+        offerUpdate.stop()
+        if(finished)offerUpdate.restart()
+    }
     property bool controlsCollapsed: false
     property bool soundCollapsed: true
     readonly property int currentMs: d.start + studio.position
@@ -187,18 +202,34 @@ ApplicationWindow {
         function onUpdateAvailable(version){
             if(!version)return
             root.updateIslandVersion=version
+            root.updateIslandText=""
+            root.updateIslandError=false
+            root.updateIslandChecking=false
             root.updateIslandActive=true
             offerUpdate.restart()
         }
+        function onUpdateCheckStatus(text,problem,finished){root.showUpdateStatus(text,problem,finished)}
         function onUpdatesChanged(){
-            if(!studio.updateAvailableVersion){root.updateIslandActive=false;offerUpdate.stop()}
+            if(root.updateIslandOffer&&!studio.updateAvailableVersion){root.updateIslandActive=false;offerUpdate.stop()}
         }
         function onFinished(details) {root.resultInfo=details;resultSheet.open()}
         function onNoVoice(message) {root.reason=message;voiceSheet.open()}
         function onNeedAudio(name) {root.reason=name;relinkSheet.open()}
         function onTaskChanged() {
-            if(studio.busy)workSheet.open()
-            else workSheet.close()
+            if(studio.installingUpdate){
+                root.updateIslandInstalling=true
+                root.updateIslandVersion=""
+                root.updateIslandText=studio.status
+                root.updateIslandError=false
+                root.updateIslandChecking=false
+                root.updateIslandActive=true
+                offerUpdate.stop()
+                workSheet.close()
+            }else{
+                if(root.updateIslandInstalling){root.updateIslandInstalling=false;root.updateIslandActive=false}
+                if(studio.busy)workSheet.open()
+                else workSheet.close()
+            }
         }
         function onTick(){wave.requestPaint()}
     }
@@ -544,7 +575,7 @@ ApplicationWindow {
                 Image{source:"qrc:/assets/studio.png";sourceSize.width:80;sourceSize.height:80;Layout.preferredWidth:36;Layout.preferredHeight:36;Layout.maximumHeight:36;Layout.maximumWidth:36;smooth:true}
                 Head{text:"Echo Labs Studio";font.pixelSize:root.compact?14:18;font.letterSpacing:-.5;Layout.rightMargin:root.compact?0:8}
                 Rectangle{implicitWidth:1;implicitHeight:25;color:"#2b2d2c";visible:!root.compact}
-                Btn{objectName:"projectButton";glyph:"folder";text:root.compact?"":"Project";hint:"Open a project or track  ·  Ctrl+O";flatLook:true;onClicked:openDialog.open()}
+                Btn{objectName:"projectButton";enabled:!root.updateIslandInstalling;glyph:"folder";text:root.compact?"":"Project";hint:"Open a project or track  ·  Ctrl+O";flatLook:true;onClicked:openDialog.open()}
                 Btn{
                     objectName:"saveProjectButton";glyph:"save";text:root.compact?"":"Save project"
                     hint:"Save project  ·  Ctrl+S";enabled:root.d.loaded&&!studio.busy
@@ -553,6 +584,7 @@ ApplicationWindow {
                 Item{Layout.fillWidth:true;Layout.minimumWidth:0;Layout.preferredWidth:70}
                 Item{
                     visible:root.d.loaded||root.updateIslandActive||updateIsland.opacity>.01
+                    objectName:"trackTitleSlot"
                     Layout.fillWidth:true;Layout.preferredWidth:330;Layout.maximumWidth:390;Layout.minimumWidth:0
                     implicitHeight:44
                     Rectangle{
@@ -569,49 +601,84 @@ ApplicationWindow {
                         MouseArea{id:metadataArea;anchors.fill:parent;hoverEnabled:true;cursorShape:Qt.PointingHandCursor;onClicked:{nameField.text=root.d.title;artistField.text=root.d.artist;metadata.open()}}
                     }
                     Rectangle{
-                        id:updateIsland;objectName:"updateIsland";anchors.centerIn:parent;width:Math.min(parent.width,286);height:parent.height
+                        id:updateIsland;objectName:"updateIsland";anchors.centerIn:parent;width:Math.min(parent.width,root.updateIslandActive?344:220);height:parent.height
                         opacity:root.updateIslandActive?1:0;visible:opacity>.01;enabled:root.updateIslandActive
-                        scale:root.updateIslandActive?1:.91;radius:22;clip:true
-                        color:"#101112";border.color:"#54493a"
+                        scale:root.updateIslandActive?1:.92;radius:22;clip:true
+                        color:"#0b0c0d";border.color:root.updateIslandError?"#79554d":"#665743"
+                        Behavior on width{NumberAnimation{duration:280;easing.type:Easing.OutCubic}}
                         Behavior on opacity{NumberAnimation{duration:210;easing.type:Easing.OutCubic}}
                         Behavior on scale{NumberAnimation{duration:240;easing.type:Easing.OutBack}}
                         RowLayout{
                             anchors.fill:parent;anchors.leftMargin:10;anchors.rightMargin:5;spacing:4
                             Button{
                                 id:updateIslandOpen;objectName:"updateIslandOpen";Layout.fillWidth:true;Layout.minimumWidth:0;Layout.fillHeight:true
-                                padding:0;hoverEnabled:true;enabled:!studio.busy&&!studio.checkingUpdates
-                                Accessible.name:"Install Echo Labs Studio "+root.updateIslandVersion
-                                background:Rectangle{color:updateIslandOpen.hovered?"#1b1b19":"transparent";radius:18}
+                                padding:0;hoverEnabled:true;enabled:!root.updateIslandOffer||(!studio.busy&&!studio.checkingUpdates)
+                                Accessible.name:root.updateIslandOffer?"Install Echo Labs Studio "+root.updateIslandVersion:root.updateIslandText
+                                background:Rectangle{color:root.updateIslandOffer&&updateIslandOpen.hovered?"#1b1b19":"transparent";radius:18}
                                 contentItem:RowLayout{
                                     spacing:9
-                                    Glyph{icon:"vinyl";ink:root.valueInk;Layout.preferredWidth:24;Layout.preferredHeight:24}
+                                    Rectangle{
+                                        Layout.preferredWidth:32;Layout.preferredHeight:32;radius:16
+                                        color:"#24211d";border.color:"#514537"
+                                        Canvas{
+                                            id:recordProgress
+                                            objectName:"updateVinylProgress"
+                                            anchors.fill:parent
+                                            visible:root.updateIslandInstalling
+                                            property real fraction:studio.progress/100
+                                            Behavior on fraction{NumberAnimation{duration:160;easing.type:Easing.OutCubic}}
+                                            onFractionChanged:requestPaint()
+                                            onVisibleChanged:requestPaint()
+                                            onPaint:{
+                                                let c=getContext("2d");c.reset()
+                                                if(fraction<=0)return
+                                                c.beginPath();c.moveTo(width/2,height/2)
+                                                c.arc(width/2,height/2,width/2-2,-Math.PI/2,-Math.PI/2+fraction*2*Math.PI,false)
+                                                c.closePath();c.fillStyle="#a18b64";c.fill()
+                                            }
+                                        }
+                                        Glyph{
+                                            anchors.centerIn:parent;icon:"vinyl";ink:root.updateIslandInstalling?"#eadeca":root.valueInk;width:24;height:24
+                                            RotationAnimator on rotation{from:0;to:360;duration:1800;loops:Animation.Infinite;running:root.updateIslandActive&&root.updateIslandChecking}
+                                        }
+                                    }
                                     ColumnLayout{
                                         spacing:0;Layout.fillWidth:true;Layout.minimumWidth:0
-                                        Txt{text:"New version available";color:root.fg;font.pixelSize:11;font.weight:Font.Medium;Layout.fillWidth:true}
-                                        Txt{text:"Echo Labs Studio "+root.updateIslandVersion;color:root.valueInk;font.pixelSize:12;Layout.fillWidth:true}
+                                        Txt{
+                                            objectName:"updateIslandHeading"
+                                            text:root.updateIslandInstalling?"Installing update  ·  "+studio.progress+"%":root.updateIslandOffer?"New version available":root.updateIslandChecking?"Checking for updates":root.updateIslandError?"Update check failed":"Update check complete"
+                                            color:root.fg;font.pixelSize:12;font.weight:Font.Medium;Layout.fillWidth:true
+                                        }
+                                        Txt{
+                                            objectName:"updateIslandDetail"
+                                            text:root.updateIslandOffer?"Echo Labs Studio "+root.updateIslandVersion:root.updateIslandChecking?"GitHub Releases":root.updateIslandText
+                                            color:root.updateIslandError?"#e89784":root.valueInk;font.pixelSize:11;Layout.fillWidth:true
+                                        }
                                     }
                                 }
-                                ToolTip.visible:hovered;ToolTip.text:"Download, verify and install this update";ToolTip.delay:350
-                                onClicked:root.requestUpdate(root.updateIslandVersion)
-                                HoverHandler{cursorShape:Qt.PointingHandCursor}
+                                ToolTip.visible:hovered;ToolTip.text:root.updateIslandOffer?"Download, verify and install this update":root.updateIslandText;ToolTip.delay:350
+                                onClicked:if(root.updateIslandOffer)root.requestUpdate(root.updateIslandVersion)
+                                HoverHandler{cursorShape:root.updateIslandOffer?Qt.PointingHandCursor:Qt.ArrowCursor}
                             }
-                            Btn{objectName:"updateIslandDismiss";glyph:"close";hint:"Dismiss update notice";flatLook:true;Layout.preferredWidth:30;implicitWidth:30;implicitHeight:30
-                                onClicked:{root.updateIslandActive=false;offerUpdate.stop()}}
+                            Btn{objectName:"updateIslandDismiss";glyph:"close";hint:root.updateIslandInstalling?"Cancel update":"Dismiss update notice";flatLook:true;Layout.preferredWidth:30;implicitWidth:30;implicitHeight:30
+                                enabled:!root.updateIslandInstalling||studio.progress<100
+                                onClicked:{if(root.updateIslandInstalling)studio.cancel();else{root.updateIslandActive=false;offerUpdate.stop()}}}
                         }
                     }
                 }
                 Item{Layout.fillWidth:true;Layout.minimumWidth:0;Layout.preferredWidth:70}
-                Btn{objectName:"newTrackButton";glyph:"plus";text:"New track";onClicked:trackDialog.open()}
+                Btn{objectName:"newTrackButton";enabled:!root.updateIslandInstalling;glyph:"plus";text:"New track";onClicked:trackDialog.open()}
                 Btn{
-                    objectName:"createButton";primary:true;glyph:"spark";text:"Create"
+                    objectName:"createButton";enabled:!root.updateIslandInstalling;primary:true;glyph:"spark";text:"Create"
                     Layout.preferredWidth:root.compact?115:139
                     implicitHeight:40
                     onClicked:{if(!root.d.loaded)trackDialog.open();else {root.contentItem.forceActiveFocus();studio.create()}}
                 }
-                Btn{objectName:"settingsButton";glyph:"settings";flatLook:true;hint:"Settings";onClicked:options.open()}
+                Btn{objectName:"settingsButton";enabled:!root.updateIslandInstalling;glyph:"settings";flatLook:true;hint:"Settings";onClicked:options.open()}
             }
         }
         RowLayout{
+            enabled:!root.updateIslandInstalling
             Layout.fillWidth:true;Layout.fillHeight:true;Layout.minimumHeight:0
             Layout.margins:root.shortWindow?10:16;spacing:root.shortWindow?10:14
             ColumnLayout{
@@ -890,6 +957,7 @@ ApplicationWindow {
             }
         }
         Pane{
+            enabled:!root.updateIslandInstalling
             visible:root.workspaceLayout==="assembly"
             Layout.fillWidth:true;Layout.preferredHeight:root.shortWindow?68:84
             Layout.leftMargin:root.shortWindow?10:16;Layout.rightMargin:Layout.leftMargin;Layout.bottomMargin:10
@@ -904,6 +972,7 @@ ApplicationWindow {
             }
         }
         Rectangle{
+            enabled:!root.updateIslandInstalling
             Layout.fillWidth:true;Layout.preferredHeight:root.shortWindow?66:86
             color:"#0d0e0f"
             Rectangle{width:parent.width;height:1;color:root.edge}
@@ -1050,6 +1119,7 @@ ApplicationWindow {
     }
 
     Pane{
+        enabled:!root.updateIslandInstalling
         parent:root.compact?leftHost:sideHost
         anchors.fill:parent
         visible:!root.compact||root.sideTab===1
@@ -1522,7 +1592,7 @@ ApplicationWindow {
     }
     Timer {
         id:offerUpdate
-        interval:9000
+        interval:root.updateIslandOffer||root.updateIslandError?9000:5600
         onTriggered:{if(updateIslandOpen.hovered){restart();return}root.updateIslandActive=false}
     }
     Sheet{
@@ -1706,7 +1776,7 @@ ApplicationWindow {
         }
     }
     Popup{
-        id:toast;parent:Overlay.overlay;z:200
+        id:toast;objectName:"ordinaryToast";parent:Overlay.overlay;z:200
         x:(root.width-width)/2;y:root.height-height-26
         width:Math.min(root.width-56,590)
         padding:14

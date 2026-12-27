@@ -21,6 +21,7 @@ class Studio : public QObject {
     Q_PROPERTY(int position READ position NOTIFY tick)
     Q_PROPERTY(bool playing READ playing NOTIFY playChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY taskChanged)
+    Q_PROPERTY(bool installingUpdate READ isInstallingUpdate NOTIFY taskChanged)
     Q_PROPERTY(QString status READ status NOTIFY taskChanged)
     Q_PROPERTY(int progress READ progress NOTIFY taskChanged)
     Q_PROPERTY(QString audioLabel MEMBER audioLabel NOTIFY audioChanged)
@@ -42,7 +43,7 @@ class Studio : public QObject {
     cls::Project p;
     QVariantMap view;
     QString projectFile,folder,lastOutput,needsProject;
-    bool changedSinceSave=false,inTask=false,isPlaying=false;
+    bool changedSinceSave=false,inTask=false,isPlaying=false,installingUpdate=false;
     int at=0,origin=0,percent=0;
     QVariantList trackLevels;
     void applyRange(const cls::Clip &next);
@@ -59,7 +60,8 @@ class Studio : public QObject {
     std::jthread worker;
     using Done=std::function<void()>;
     using Task=std::function<Done(const cls::Job&)>;
-    void launch(QString name,Task task);
+    void launch(QString name,Task task,bool update=false);
+    void finishUpdateFailure(QString text,bool problem);
     void stopAudio();
     void pulse();
     void announce(bool dirty=false);
@@ -77,6 +79,7 @@ public:
     QVariantMap info() const {return view;}
     QString result()const{return lastOutput;}
     bool busy()const{return inTask;}
+    bool isInstallingUpdate()const{return installingUpdate;}
     QString workspaceLayout()const{return workspaceMode;}
     Q_INVOKABLE void setWorkspaceLayout(QString layout);
     bool playing()const{return isPlaying;}
@@ -122,6 +125,7 @@ public:
     Q_INVOKABLE void checkUpdates();
     Q_INVOKABLE void openUpdate();
     Q_INVOKABLE void installUpdate(QString version);
+    Q_INVOKABLE void qaOfferUpdate();
     Q_INVOKABLE void clearCache();
     Q_INVOKABLE void cancel();
     Q_INVOKABLE void setOutputGain(int value);
@@ -141,6 +145,7 @@ Q_SIGNALS:
     void updatesChanged();
     void workspaceLayoutChanged();
     void updateAvailable(QString version);
+    void updateCheckStatus(QString text,bool problem,bool finished);
     void message(QString text,bool error);
     void loaded();
     void recognized();

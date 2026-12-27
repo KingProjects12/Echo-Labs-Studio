@@ -25,7 +25,7 @@ int main(int argc,char **argv) {
     app.setOrganizationName("CodeLyrics");
     app.setApplicationName("CodeLyricsStudio");
     app.setApplicationDisplayName("Echo Labs Studio");
-    app.setApplicationVersion("0.9.5");
+    app.setApplicationVersion("0.9.6");
     QIcon mark(":/assets/studio.ico");
     if(mark.availableSizes().isEmpty())mark.addFile(":/assets/studio.png");
     app.setWindowIcon(mark);

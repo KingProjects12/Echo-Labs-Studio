@@ -389,6 +389,19 @@ struct Checks : QObject {
         const bool previous=s->automaticUpdates();s->setAutomaticUpdates(!previous);
         if(s->automaticUpdates()==previous){finish(76);return;}
         s->setAutomaticUpdates(previous);
+        // Manual update results must occupy the same header slot as offers,
+        // never the ordinary bottom toast. No HTTP request or real install.
+        const bool sent=QMetaObject::invokeMethod(s,"updateCheckStatus",
+            Q_ARG(QString,QString("You have the latest version.")),
+            Q_ARG(bool,false),Q_ARG(bool,true));
+        if(!sent||!window->property("updateIslandActive").toBool()||
+           window->property("updateIslandText").toString()!="You have the latest version."){
+            write("Manual update result did not appear in the header island");finish(78);return;
+        }
+        auto bottom=control("ordinaryToast");
+        if(!bottom||bottom->property("visible").toBool()){finish(79);return;}
+        if(!click("updateIslandDismiss"))return;
+        if(window->property("updateIslandActive").toBool()){finish(80);return;}
         // Offline notification fixture: no actual pending verified package, so
         // the UI must never attempt an install for this synthetic version.
         Q_EMIT s->updateAvailable("0.10.0");
@@ -405,7 +418,25 @@ struct Checks : QObject {
             if(!click("updateIslandDismiss"))return;
             QTimer::singleShot(300,this,[this]{
                 if(window->property("updateIslandActive").toBool()){finish(75);return;}
-                write("island appears, stale offer cannot install, and dismissal restores title");finish(0);
+                write("island appears, stale offer cannot install, and dismissal restores title");
+                // An invalid, deliberately offline release fixture must start
+                // the same UI path but be rejected before any network request.
+                if(!QMetaObject::invokeMethod(s,"qaOfferUpdate")){write("Missing install fixture");finish(81);return;}
+                QTimer::singleShot(300,this,[this]{
+                    if(!click("updateIslandOpen"))return;
+                    if(!s->busy()||!window->property("updateIslandInstalling").toBool()){
+                        write("Install click did not start header progress");finish(82);return;
+                    }
+                    auto work=control("workSheet");
+                    if(!work||work->property("visible").toBool()){finish(83);return;}
+                    QTimer::singleShot(500,this,[this]{
+                        if(s->busy()||window->property("updateIslandInstalling").toBool()||
+                           !window->property("updateIslandError").toBool()){
+                            write("Rejected update must return an island error");finish(84);return;
+                        }
+                        write("Install click started real update path; invalid metadata rejected before HTTP, header error restored");finish(0);
+                    });
+                });
             });
         });
     }

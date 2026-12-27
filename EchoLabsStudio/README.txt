@@ -1,4 +1,4 @@
-Echo Labs Studio 0.9.5  |  Windows x64 beta
+Echo Labs Studio 0.9.6  |  Windows x64 beta
 
 1. Extract the whole Windows ZIP to a writable local folder. Keep the
    folders next to Echo Labs Studio.exe. No earlier installation, setup
@@ -30,8 +30,12 @@ arrangement; Assembly Desk and Signal Matrix change panel placement
 without changing the project or video style. Automatic update checks
 can be disabled. If enabled, Studio checks the official GitHub release
 metadata 20 seconds after startup and then every six hours. Manual
-checks remain available. Click the update island or the available
-version in Settings to begin a verified install. An offline computer
+checks remain available. Manual checking and results now replace the track
+name briefly in the animated header island instead of the bottom toast.
+Click the update island when a new release is available, or the available
+version in Settings to begin a verified install. The island displays
+download, verification and extraction progress; the record fills as
+installation proceeds. Existing files are retained. An offline computer
 can still edit, recognize and export. Audio, lyrics,
 file paths and projects are not uploaded.
 

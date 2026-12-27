@@ -1,0 +1,41 @@
+{
+  "executable_sha256": "d82525091d1b9864cd8f5cbd6fbec674a6a049123a79869b363287f01575fe0a",
+  "resources": [
+    {
+      "resource": "assets/DejaVuSansMono.ttf",
+      "offset": 2065325,
+      "size": 343140,
+      "sha256": "54bf827eb99404e8f430c330ad30f063334f637eba0109b6a18d4f566a8e9dd8"
+    },
+    {
+      "resource": "assets/DejaVuSansMono-Bold.ttf",
+      "offset": 2408469,
+      "size": 334268,
+      "sha256": "0d3c03d1b667192f91223660a3163325cf83132662fe4d9f7d6e596bf7a995c2"
+    },
+    {
+      "resource": "assets/studio.png",
+      "offset": 2052723,
+      "size": 3613,
+      "sha256": "6883087d26dd01e4fd28f2196e697a9a8920b59d4356a83131944f50b7029240"
+    },
+    {
+      "resource": "assets/studio.ico",
+      "offset": 2056340,
+      "size": 8981,
+      "sha256": "7bab4306d9a8fe7cec0bf7aa473fe288c029aeea99ede03f27e995816cd9eb91"
+    },
+    {
+      "resource": "app/Main.qml",
+      "offset": 1973949,
+      "size": 78770,
+      "sha256": "1ae9a5a9d37a3a4fedcbca2f9b950945b8bbb162232ea488a61b73cd782518b9"
+    },
+    {
+      "resource": "render/blood.hlsl",
+      "offset": 1973156,
+      "size": 789,
+      "sha256": "a4ea3c848d493ff0203ca01000f4d5a99908f1b9240ea1ec95996a7d3160a924"
+    }
+  ]
+}

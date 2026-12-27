@@ -1,36 +1,45 @@
-Echo Labs Studio 0.9.3 | Third-party notices
+Echo Labs Studio 0.9.4  |  Third-party software
 
-These notices cover individual components. They do not assign a license to
-the application. The local update contains the application executable,
-instructions, the runtime file list, the local copy script and notices.
+These notices apply to the named components. They do not grant a license
+to Echo Labs Studio itself. This build is supplied for private testing.
 
-Included in the executable
-  whisper.cpp 1.8.2 and ggml 0.9.4, statically linked under the MIT license.
-  Copyright notices and permission terms are in Whisper-MIT.txt.
-  DejaVu Sans Mono regular and bold, Bitstream Vera license with DejaVu
-  additions. See DejaVu.txt. The application uses the unmodified fonts.
-  MinGW-w64 and GCC 14 runtime terms are in MinGW-w64.txt and MinGW-GCC.txt.
+Qt
+The application uses the replaceable shared libraries of Qt 6.8.3 for
+Windows x64, copyright The Qt Company Ltd. and other contributors.
+The included parts of Qt Base, Qt Declarative, Qt Multimedia and Qt SVG
+are used under the GNU Lesser General Public License, version 3.
+See LGPL-3.txt, GPL-3.txt and Qt-6.8.3-Attributions.txt. Users may replace
+Qt libraries with interface-compatible modified versions. Modification
+and reverse engineering to debug modifications to these Qt libraries are
+expressly permitted. No Qt signature or library hash lock is enforced.
+Qt source archives and the corresponding build information are supplied
+in Echo-Labs-Studio-0.9.4-Dependency-Sources.zip alongside this package.
+The upstream modules can also be found under
+https://download.qt.io/archive/qt/6.8/6.8.3/submodules/
+Qt Multimedia uses its Windows backend. The Qt FFmpeg backend is absent.
 
-External components reused locally
-  This application uses Qt 6.8.3, copyright The Qt Company Ltd. and other
-  contributors, under the GNU Lesser General Public License version 3.
-  The Qt libraries are dynamically linked and replaceable by compatible
-  versions. Modification of the Qt libraries and reverse engineering for
-  debugging such modifications are expressly permitted. See LGPL-3.txt,
-  GPL-3.txt and the included Qt attribution files. Qt modules used include
-  Qt Base, Declarative, Multimedia and SVG. Upstream source reference:
-  https://download.qt.io/archive/qt/6.8/6.8.3/submodules/
+Media tools
+Studio starts ffmpeg.exe and ffprobe.exe as separate processes. These
+tools contain FFmpeg 7.1.6 and x264 0.164.3108 (31e19f9). They are offered
+under GNU GPL version 2 or later, without warranty. See FFmpeg-GPL.txt,
+x264.txt, FFmpeg-Build.txt and NV-codec-headers.txt. Network protocols
+are disabled. These builds do not include x265 or nonfree codecs.
+The exact source archives and build script are in the companion archive
+named above. Keep them available to recipients with these binaries.
+Project sites include https://ffmpeg.org/ and https://www.videolan.org/developers/x264.html
 
-  FFmpeg and ffprobe run as independent command line tools. The 0.9.2
-  environment used Gyan 9.1 Essentials with x264 and x265 under GPLv3.
-  FFmpeg-GPL.txt and FFmpeg-Build.txt describe that external build.
-  No copy of that build is distributed in the update. These references
-  alone do not provide all corresponding source for that static build.
+Transcription
+whisper.cpp 1.8.2, ggml 0.9.4, the quantized OpenAI Whisper Large-v3 Turbo
+weights and Silero VAD 5.1.2 are covered by their respective MIT notices
+in Whisper-MIT.txt. The quantized files are from the ggerganov/whisper.cpp
+and ggml-org/whisper-vad repositories on Hugging Face.
+EchoSpeech.exe optionally uses the system Vulkan loader and driver.
+See Vulkan-Headers.txt. No GPU driver or Vulkan runtime is shipped.
 
-  Whisper Base Q5_1, Whisper Small.en Q5_1 and Silero VAD 5.1.2 weights
-  are external local files. See Whisper-MIT.txt and BUILD.md in the
-  source distribution for attribution and expected checksums.
+Other components
+DejaVu Sans Mono regular and bold are embedded unmodified. See DejaVu.txt.
+MinGW-w64 and the GCC 14 runtimes are covered by MinGW-w64.txt and
+MinGW-GCC.txt, including the GCC Runtime Library Exception.
+ZIP extraction uses the read-only parts of zlib 1.3.1 and MiniZip with
+decryption disabled. See Zlib-MiniZip.txt.
 
-The update does not include the Qt or MinGW DLLs, FFmpeg tools or weights.
-Before redistributing any third-party binaries, verify the specific build,
-its complete notices and any required corresponding source.

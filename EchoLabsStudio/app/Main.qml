@@ -15,30 +15,30 @@ ApplicationWindow {
     // Qt for Windows appends the display name to a document's title.
     title: d.loaded ? (Qt.platform.os === "windows" ? "" : "Echo Labs Studio   ·   ")
                       + d.title + (d.dirty ? " *" : "") : "Echo Labs Studio"
-    color: "#09090b"
+    color: "#0e1010"
     font.family: Qt.platform.os === "windows" ? "Segoe UI" : "DejaVu Sans"
     font.pixelSize: 13
-    palette.window: "#101012"
-    palette.button: "#1c1c21"
-    palette.text: "#f2f2f4"
-    palette.windowText: "#f2f2f4"
-    palette.buttonText: "#f2f2f4"
-    palette.highlight: "#8b5cf6"
-    palette.highlightedText: "#ffffff"
-    palette.base: "#17171a"
-    palette.placeholderText: "#868691"
+    palette.window: "#151616"
+    palette.button: "#202222"
+    palette.text: "#e9e9e7"
+    palette.windowText: "#e9e9e7"
+    palette.buttonText: "#e9e9e7"
+    palette.highlight: "#51493b"
+    palette.highlightedText: "#eee7db"
+    palette.base: "#181a1b"
+    palette.placeholderText: "#898d8e"
 
     readonly property var d: studio.info
     readonly property var videoAccents: ({"coal":"#f2c683","graphite":"#76d8f9","wine":"#ff94af","violet":"#c3a0ff","blood":"#ff3155","lagoon":"#53f2cd","ember":"#ff9851","cobalt":"#829fff","rose":"#ff8dea","lime":"#c0ef54"})
     readonly property color videoAccent:videoAccents[d.style.palette]||"#f2c683"
     readonly property var videoBases: ({"coal":"#101113","graphite":"#18232f","wine":"#30111f","violet":"#211638","blood":"#12050d","lagoon":"#082729","ember":"#32190b","cobalt":"#0d1644","rose":"#341131","lime":"#1a250b"})
-    readonly property color fg: "#f2f2f4"
-    readonly property color dim: "#a1a1ad"
-    readonly property color faint: "#737381"
-    readonly property color edge: "#252529"
-    readonly property color card: "#17171a"
-    readonly property color violet: "#8b5cf6"
-    readonly property color lilac: "#bca0ff"
+    readonly property color fg: "#e9e9e7"
+    readonly property color dim: "#a3a6a5"
+    readonly property color faint: "#868a89"
+    readonly property color edge: "#292a2a"
+    readonly property color card: "#181a1b"
+    readonly property color accent: "#bca486"
+    readonly property color valueInk: "#bda786"
     readonly property bool compact: width < 1050
     readonly property bool shortWindow: height < 710
     property int sideTab: 0
@@ -97,6 +97,7 @@ ApplicationWindow {
         let target=pending
         pending=""
         if (target===":quit") {quitOk=true;close()}
+        else if (target===":update") studio.installUpdate(updateSheet.releaseVersion)
         else if (target!=="") studio.openLocal(target)
     }
     function saveFile(saveAs,next) {
@@ -170,7 +171,10 @@ ApplicationWindow {
             lyrics.positionViewAtBeginning()
             Qt.callLater(lyrics.followPlayhead)
         }
-        function onUpdateAvailable(version){updateSheet.releaseVersion=version;updateSheet.open()}
+        function onUpdateAvailable(version){
+            updateSheet.releaseVersion=version
+            offerUpdate.restart()
+        }
         function onFinished(details) {root.resultInfo=details;resultSheet.open()}
         function onNoVoice(message) {root.reason=message;voiceSheet.open()}
         function onNeedAudio(name) {root.reason=name;relinkSheet.open()}
@@ -193,7 +197,33 @@ ApplicationWindow {
     component Cap: Txt {color:root.dim;font.pixelSize:11;font.weight:Font.DemiBold;font.letterSpacing:1.2}
     component Notes: Txt {font.pixelSize:13;color:root.dim;wrapMode:Text.WordWrap;elide:Text.ElideNone;lineHeight:1.2;Layout.fillWidth:true}
     component CodeText: Txt {font.family:"DejaVu Sans Mono";font.pixelSize:12}
-    component Pane: Rectangle {radius:15;color:"#101012";border.color:root.edge;border.width:1}
+    component Pane: Rectangle {
+        property bool previewPanel:false
+        radius:12; border.width:1; border.color:previewPanel?"#292a29":root.edge
+        gradient:Gradient{
+            GradientStop{position:0;color:previewPanel?"#1b1c1b":"#1a1b1b"}
+            GradientStop{position:.74;color:previewPanel?"#131414":"#141515"}
+            GradientStop{position:1;color:"#131414"}
+        }
+        Rectangle{
+            anchors.top:parent.top;anchors.topMargin:1;anchors.horizontalCenter:parent.horizontalCenter
+            height:1;width:Math.max(0,parent.width-24);color:"#09ffffff"
+        }
+    }
+    // A background, never a second set of controls.
+    component Inset: Rectangle {
+        required property Item first
+        required property Item last
+        x:0;y:first.y-8;width:styleList.width;height:Math.max(0,last.y+last.height-y+8)
+        radius:9
+        gradient:Gradient{
+            GradientStop{position:0;color:"#141515"}
+            GradientStop{position:1;color:"#101111"}
+        }
+        border.color:"#202121"
+    }
+    component Soft: ColorAnimation {duration:115;easing.type:Easing.OutQuad}
+    component Ease: NumberAnimation {duration:130;easing.type:Easing.OutCubic}
     component Divider: Rectangle {color:root.edge;implicitHeight:1;Layout.fillWidth:true}
     component Glyph: Canvas {
         id: symbol
@@ -226,6 +256,16 @@ ApplicationWindow {
             case "lock":line([5,11,19,11,19,21,5,21,5,11]);line([8,11,8,6,10,4,14,4,16,6,16,11]);break
             case "check":line([4,12,10,18,20,6]);break
             case "reset":c.beginPath();c.arc(12,12,8,-2.4,2.65);c.stroke();line([4,3,4,10,11,10]);break
+            case "warning":line([12,2,23,21,1,21,12,2]);line([12,9,12,14]);c.fillRect(11,16.5,2,2);break
+            case "settings":
+                c.beginPath()
+                for(let tooth=0;tooth<8;++tooth)for(let step=0;step<4;++step){
+                    let a=(tooth+(step-.5)*.25)*Math.PI/4
+                    let r=step<2?10.25:7.8
+                    let xx=12+r*Math.cos(a),yy=12+r*Math.sin(a)
+                    if(!tooth&&!step)c.moveTo(xx,yy);else c.lineTo(xx,yy)
+                }
+                c.closePath();c.stroke();circle(12,12,3.1);break
             case "dots":for(let x of [5,12,19]){c.beginPath();c.arc(x,12,1.7,0,6.29);c.fill()}break
             case "close":line([6,6,18,18]);line([18,6,6,18]);break
             case "file":line([5,3,15,3,20,8,20,21,5,21,5,3]);line([14,3,14,9,20,9]);line([9,13,16,13]);line([9,17,14,17]);break
@@ -241,7 +281,11 @@ ApplicationWindow {
         property bool selected:false
         property string glyph:""
         property string hint:""
-        property color ink:primary?"white":selected?root.lilac:root.fg
+        property color ink:primary?"#c6af8a":selected?root.valueInk:root.fg
+        Accessible.name:text!==""?text:hint
+        scale:down?0.974:1
+        Behavior on scale { Ease {duration:84} }
+        Behavior on opacity {Ease {}}
         padding:10;leftPadding:text?13:8;rightPadding:leftPadding
         implicitHeight:38
         implicitWidth: Math.max(34,btnContent.implicitWidth+leftPadding+rightPadding)
@@ -251,9 +295,20 @@ ApplicationWindow {
         focusPolicy: Qt.TabFocus
         background:Rectangle{
             radius:9
-            color:b.primary?(b.down?"#7040d5":b.hovered?"#a17cfa":"#8b5cf6"):
-                b.selected?"#29203e":b.down?"#292930":b.hovered?"#222228":b.flatLook?"transparent":"#19191e"
-            border.color:b.visualFocus?"#c4adff":b.selected?"#503b79":b.primary||b.flatLook?"transparent":"#2e2e35"
+            id:buttonSurface
+            property color surface: b.primary?(b.down?"#2f2a22":b.hovered?"#454036":"#3e3a32"):
+                b.selected?"#322f29":b.down?"#232525":b.hovered?"#242626":b.flatLook?"transparent":"#191b1d"
+            property color shade:b.primary?(b.hovered?"#3d372e":"#302d27"):
+                b.selected?"#282722":b.hovered?"#1b1d1e":b.flatLook?"transparent":"#141618"
+            Behavior on surface { Soft{} }
+            Behavior on shade { Soft{} }
+            gradient:Gradient{
+                GradientStop{position:0;color:buttonSurface.surface}
+                GradientStop{position:1;color:buttonSurface.shade}
+            }
+            border.color:b.visualFocus?root.accent:b.primary||b.selected?(b.hovered?"#746950":"#51493b"):
+                         b.flatLook?"transparent":b.hovered?"#424441":"#2e3033"
+            Behavior on border.color {Soft{}}
         }
         contentItem:Item{
             id:btnContent
@@ -276,11 +331,11 @@ ApplicationWindow {
         implicitWidth:128
         selectByMouse:true
         color:root.fg
-        selectionColor:root.violet
+        selectionColor:"#5b5242"
         placeholderTextColor:root.faint
         font.pixelSize:13
         padding:10
-        background:Rectangle {color:"#19191e";border.color:box.activeFocus?root.violet:"#2c2c33";radius:8}
+        background:Rectangle {color:"#101112";border.color:box.activeFocus?root.accent:"#30312f";radius:8;Behavior on border.color {Soft{}}}
         Keys.onEscapePressed:focus=false
     }
     component ClockInput: Input {
@@ -295,9 +350,15 @@ ApplicationWindow {
         indicator:Rectangle {
             anchors.verticalCenter:parent.verticalCenter
             width:16;height:16;radius:5
-            border.color:check.checked?root.violet:"#484850"
-            color:check.checked?root.violet:root.card
-            Glyph{anchors.fill:parent;anchors.margins:1;visible:check.checked;icon:"check";ink:"white"}
+            border.color:check.checked?root.accent:"#464846"
+            color:check.checked?root.accent:root.card
+            Behavior on border.color {Soft{}}
+            Behavior on color {Soft{}}
+            Glyph{
+                anchors.fill:parent;anchors.margins:1;opacity:check.checked?1:0;scale:check.checked?1:.65
+                icon:"check";ink:"#151513"
+                Behavior on opacity {Ease{}} Behavior on scale {Ease{}}
+            }
         }
         contentItem:Txt {leftPadding:24;text:check.text;color:check.enabled?root.dim:root.faint;font.pixelSize:12}
     }
@@ -308,8 +369,17 @@ ApplicationWindow {
         padding:23
         modal:true;focus:true
         closePolicy:Popup.CloseOnEscape
-        background:Rectangle{radius:18;color:"#141418";border.color:"#36363f"}
-        Overlay.modal: Rectangle {color:"#ad040408"}
+        background:Rectangle{
+            radius:18;border.color:"#373936"
+            gradient:Gradient{GradientStop{position:0;color:"#252624"}GradientStop{position:1;color:"#191a19"}}
+            Rectangle{anchors.fill:parent;anchors.margins:1;radius:17;border.color:"#0affffff";color:"transparent"}
+        }
+        enter:Transition{
+            NumberAnimation{property:"opacity";from:0;to:1;duration:115}
+            NumberAnimation{property:"scale";from:.984;to:1;duration:132;easing.type:Easing.OutCubic}
+        }
+        exit:Transition{NumberAnimation{property:"opacity";to:0;duration:88}}
+        Overlay.modal: Rectangle {color:"#ad050606"}
     }
     component SheetTitle: RowLayout {
         property string title:""
@@ -332,10 +402,14 @@ ApplicationWindow {
         RowLayout{
             Layout.fillWidth:true
             Txt{text:meter.label;Layout.fillWidth:true;font.pixelSize:13}
-            CodeText{text:String(meter.reading).replace("-","−")+meter.units;color:root.lilac}
+            CodeText{text:String(meter.reading).replace("-","−")+meter.units;color:root.valueInk}
         }
         Slider{
             id:s
+            Accessible.name:meter.label
+            hoverEnabled:true
+            property real eased:visualPosition
+            Behavior on eased {enabled:!s.pressed;Ease{duration:95}}
             from:meter.lower;to:meter.upper;stepSize:1
             objectName:meter.key+"Slider"
             value:meter.reading
@@ -348,15 +422,18 @@ ApplicationWindow {
             }
             background:Rectangle{
                 x:s.leftPadding;y:s.topPadding+s.availableHeight/2-height/2
-                width:s.availableWidth;height:4;radius:2;color:"#303039"
-                Rectangle{width:parent.width*s.visualPosition;height:4;radius:2;color:root.violet}
+                width:s.availableWidth;height:4;radius:2;color:"#323331"
+                Rectangle{width:parent.width*s.eased;height:4;radius:2;color:root.accent}
             }
             handle:Rectangle {
-                x:s.leftPadding+s.visualPosition*(s.availableWidth-width)
+                x:s.leftPadding+s.eased*(s.availableWidth-width)
                 y:s.topPadding+s.availableHeight/2-height/2
                 width:14;height:14;radius:7
-                color:s.pressed?"white":"#d5c4ff"
-                border.color:s.hovered?"#fff":"#a47cff"
+                color:s.pressed?"#d7c6a4":"#c6b28e"
+                border.color:s.hovered?"#ddc9a7":"#d0bea0"
+                scale:s.pressed?1.16:s.hovered?1.08:1
+                Behavior on scale {Ease{duration:92}}
+                Behavior on color {Soft{}}
             }
         }
     }
@@ -374,8 +451,8 @@ ApplicationWindow {
         Layout.minimumWidth:120
         leftPadding:11;rightPadding:25;topPadding:0;bottomPadding:0
         background:Rectangle{
-            color:pick.hovered?"#222228":root.card;radius:8
-            border.color:pick.visualFocus||pick.popup.visible?root.violet:"#303038"
+            color:pick.hovered?"#242626":root.card;radius:8
+            border.color:pick.visualFocus||pick.popup.visible?root.accent:"#303230"
         }
         indicator:Glyph{icon:"down";width:14;height:14;ink:root.dim;anchors.verticalCenter:parent.verticalCenter;anchors.right:parent.right;anchors.rightMargin:8}
         contentItem:RowLayout{
@@ -393,15 +470,15 @@ ApplicationWindow {
             width:pick.width-2;height:36
             leftPadding:10;rightPadding:10
             highlighted:pick.highlightedIndex===index
-            background:Rectangle{color:entry.highlighted?"#322749":"#19191e";radius:6}
+            background:Rectangle{color:entry.highlighted?"#36332d":"#151718";radius:6}
             contentItem:RowLayout{
                 spacing:8
                 Rectangle{
                     visible:pick.swatch;implicitWidth:15;implicitHeight:15;radius:5
-                    color:pick.swatch?root.videoAccents[pick.ids[entry.index]]:root.violet
+                    color:pick.swatch?root.videoAccents[pick.ids[entry.index]]:root.accent
                 }
                 Txt{Layout.fillWidth:true;Layout.minimumWidth:0;text:entry.modelData;font.pixelSize:13;fontSizeMode:Text.HorizontalFit;minimumPixelSize:11;elide:Text.ElideNone}
-                Glyph{visible:entry.index===pick.currentIndex;icon:"check";ink:root.lilac;width:15;height:15}
+                Glyph{visible:entry.index===pick.currentIndex;icon:"check";ink:root.valueInk;width:15;height:15}
             }
         }
         popup:Popup{
@@ -413,7 +490,7 @@ ApplicationWindow {
                 model:pick.popup.visible?pick.delegateModel:null
                 currentIndex:pick.highlightedIndex
             }
-            background:Rectangle{color:"#19191e";border.color:"#3c3c48";radius:8}
+            background:Rectangle{color:"#151718";border.color:"#3a3b38";radius:8}
         }
     }
     component LanguageMenu: ComboBox {
@@ -424,7 +501,7 @@ ApplicationWindow {
         onActivated:function(i){studio.setLanguage(codes[i])}
         implicitHeight:32;implicitWidth:104
         contentItem:Txt {text:lang.displayText;leftPadding:7;rightPadding:12;font.pixelSize:12}
-        background:Rectangle{color:root.card;radius:8;border.color:lang.activeFocus?root.violet:"#2c2c33"}
+        background:Rectangle{color:root.card;radius:8;border.color:lang.activeFocus?root.accent:"#30312f"}
         indicator:Glyph{icon:"down";width:14;height:14;ink:root.dim;anchors.right:parent.right;anchors.verticalCenter:parent.verticalCenter;anchors.rightMargin:7}
         delegate:ItemDelegate {
             required property int index
@@ -432,7 +509,7 @@ ApplicationWindow {
             width:lang.width;height:32
             highlighted:lang.highlightedIndex===index
             contentItem:Txt{text:modelData;font.pixelSize:12}
-            background:Rectangle{color:parent.highlighted?"#34264f":"#1c1c22"}
+            background:Rectangle{color:parent.highlighted?"#36332d":"#17191a"}
         }
     }
 
@@ -441,37 +518,37 @@ ApplicationWindow {
         Rectangle{
             Layout.fillWidth:true
             Layout.preferredHeight:root.shortWindow?60:72
-            color:"#101012"
+            gradient:Gradient{GradientStop{position:0;color:"#1a1b1b"}GradientStop{position:1;color:"#141515"}}
             Rectangle{anchors.bottom:parent.bottom;width:parent.width;height:1;color:root.edge}
             RowLayout{
                 anchors.fill:parent;anchors.leftMargin:root.compact?14:22;anchors.rightMargin:anchors.leftMargin;spacing:10
                 Image{source:"qrc:/assets/studio.png";sourceSize.width:80;sourceSize.height:80;Layout.preferredWidth:36;Layout.preferredHeight:36;Layout.maximumHeight:36;Layout.maximumWidth:36;smooth:true}
                 Head{text:"Echo Labs Studio";font.pixelSize:root.compact?14:18;font.letterSpacing:-.5;Layout.rightMargin:root.compact?0:8}
-                Rectangle{implicitWidth:1;implicitHeight:25;color:"#303036";visible:!root.compact}
-                Btn{glyph:"folder";text:root.compact?"":"Project";hint:"Open a project or track  ·  Ctrl+O";flatLook:true;onClicked:openDialog.open()}
+                Rectangle{implicitWidth:1;implicitHeight:25;color:"#2b2d2c";visible:!root.compact}
+                Btn{objectName:"projectButton";glyph:"folder";text:root.compact?"":"Project";hint:"Open a project or track  ·  Ctrl+O";flatLook:true;onClicked:openDialog.open()}
                 Btn{glyph:"save";hint:"Save project  ·  Ctrl+S";enabled:root.d.loaded;onClicked:root.saveFile(false,false);flatLook:true}
                 Item{Layout.fillWidth:true;Layout.minimumWidth:0;Layout.preferredWidth:70}
                 Rectangle{
                     visible:root.d.loaded;Layout.fillWidth:true;Layout.preferredWidth:330;Layout.maximumWidth:390;Layout.minimumWidth:0
                     implicitHeight:40;radius:9
-                    color:metadataArea.containsMouse?"#222228":"#17171a";clip:true
+                    color:metadataArea.containsMouse?"#242626":"#181a1b";clip:true
                     RowLayout{
                         anchors.fill:parent;anchors.leftMargin:11;anchors.rightMargin:11;spacing:10
-                        Glyph{icon:"music";ink:root.lilac;implicitWidth:16;implicitHeight:16}
+                        Glyph{icon:"music";ink:root.valueInk;implicitWidth:16;implicitHeight:16}
                         Txt{text:root.d.title+(root.d.artist!==""?"  ·  "+root.d.artist:"");Layout.fillWidth:true;Layout.minimumWidth:0;horizontalAlignment:Text.AlignHCenter}
                         Glyph{icon:"edit";ink:root.dim;implicitWidth:14;implicitHeight:14}
                     }
                     MouseArea{id:metadataArea;anchors.fill:parent;hoverEnabled:true;cursorShape:Qt.PointingHandCursor;onClicked:{nameField.text=root.d.title;artistField.text=root.d.artist;metadata.open()}}
                 }
                 Item{Layout.fillWidth:true;Layout.minimumWidth:0;Layout.preferredWidth:70}
-                Btn{glyph:"plus";text:"New track";onClicked:trackDialog.open()}
+                Btn{objectName:"newTrackButton";glyph:"plus";text:"New track";onClicked:trackDialog.open()}
                 Btn{
                     objectName:"createButton";primary:true;glyph:"spark";text:"Create"
                     Layout.preferredWidth:root.compact?115:139
                     implicitHeight:40
                     onClicked:{if(!root.d.loaded)trackDialog.open();else {root.contentItem.forceActiveFocus();studio.create()}}
                 }
-                Btn{glyph:"dots";flatLook:true;hint:"Files and settings";onClicked:options.open()}
+                Btn{objectName:"settingsButton";glyph:"settings";flatLook:true;hint:"Settings";onClicked:options.open()}
             }
         }
         RowLayout{
@@ -544,7 +621,7 @@ ApplicationWindow {
                                 RowLayout{
                                     Layout.fillWidth:true
                                     Head{text:"Lyrics";Layout.fillWidth:true}
-                                    Txt{visible:root.d.detected!=="";color:root.lilac;text:root.d.detected.toUpperCase();font.pixelSize:11}
+                                    Txt{visible:root.d.detected!=="";color:root.valueInk;text:root.d.detected.toUpperCase();font.pixelSize:11}
                                     LanguageMenu{}
                                 }
                                 RowLayout{
@@ -593,28 +670,33 @@ ApplicationWindow {
                                             readonly property bool highlighted:root.currentLine===index
                                             objectName:"lyricRow"+index
                                             width:lyrics.width-5;height:root.shortWindow?47:52;radius:9
-                                            color:highlighted?"#261e39":rowMouse.containsMouse?"#202025":"#17171a"
-                                            border.color:highlighted?"#6548a0":"transparent"
+                                            color:!highlighted&&rowMouse.containsMouse?"#131515":"#101112"
+                                            border.color:highlighted?"#bda786":rowMouse.containsMouse?"#3b3a36":"#1d1e1e"
+                                            border.width:1
+                                            Behavior on color {Soft{}}
+                                            Behavior on border.color {Soft{duration:92}}
                                             MouseArea{id:rowMouse;anchors.fill:parent;hoverEnabled:true;cursorShape:Qt.PointingHandCursor;onClicked:root.openEditor(row.index)}
                                             RowLayout{
                                                 anchors.fill:parent;anchors.leftMargin:9;anchors.rightMargin:5;spacing:5
                                                 CodeText{
-                                                    font.pixelSize:11;color:row.highlighted?root.lilac:root.dim;Layout.rightMargin:4
+                                                    font.pixelSize:11;color:row.highlighted?root.valueInk:root.dim;Layout.rightMargin:4
                                                     text:row.modelData.when.slice(0,-1)
                                                     MouseArea{anchors.fill:parent;anchors.margins:-3;cursorShape:Qt.PointingHandCursor;onClicked:studio.seek(row.modelData.begin-root.d.start)}
                                                 }
                                                 ColumnLayout{
                                                     Layout.fillWidth:true;Layout.minimumWidth:0;spacing:1
                                                     Txt{text:row.modelData.text;Layout.fillWidth:true;Layout.minimumWidth:0;font.weight:row.highlighted?Font.DemiBold:Font.Normal}
-                                                    Txt{
-                                                        visible:text!=="";Layout.fillWidth:true;Layout.minimumWidth:0
-                                                        text:(row.modelData.review?"! Review  ":"")+(row.modelData.approx?"≈ Word timing":"")
-                                                        color:row.modelData.review?"#efb576":root.faint;font.pixelSize:10
+                                                    RowLayout{
+                                                        visible:row.modelData.review||row.modelData.approx
+                                                        Layout.fillWidth:true;Layout.minimumWidth:0;spacing:4
+                                                        Glyph{visible:row.modelData.review;icon:"warning";ink:"#e2a36d";implicitWidth:12;implicitHeight:12}
+                                                        Txt{visible:row.modelData.review;text:"Check timing";font.pixelSize:10;color:"#e2a36d"}
+                                                        Txt{visible:row.modelData.approx;text:"≈ Word markers";font.pixelSize:10;color:"#969996";Layout.fillWidth:true;Layout.minimumWidth:0}
                                                     }
                                                 }
                                                 Btn{
                                                     flatLook:true;glyph:studio.playing?"mark":row.modelData.locked?"lock":"edit"
-                                                    ink:row.modelData.locked?root.lilac:root.dim
+                                                    ink:root.dim
                                                     implicitWidth:27;implicitHeight:30;leftPadding:3
                                                     hint:studio.playing?"Set the line start here":"Edit line and words"
                                                     onClicked:if(studio.playing)studio.anchor(row.index);else root.openEditor(row.index)
@@ -638,7 +720,7 @@ ApplicationWindow {
 
             Pane{
                 Layout.fillWidth:true;Layout.fillHeight:true;Layout.minimumWidth:240;Layout.minimumHeight:0
-                color:"#0e0e11";clip:true
+                previewPanel:true;clip:true
                 ColumnLayout{
                     anchors.fill:parent;anchors.margins:root.shortWindow?9:14;spacing:root.shortWindow?7:12
                     RowLayout{
@@ -659,16 +741,16 @@ ApplicationWindow {
                             anchors.centerIn:parent
                             width:Math.floor(Math.min(parent.width,parent.height*9/16))
                             height:Math.floor(width*16/9)
-                            color:"#09070c"
+                            color:"#0e1010"
                             clip:true
                             ScenePreview {objectName:"preview";anchors.fill:parent;visible:root.d.loaded}
                             Rectangle{
                                 anchors.fill:parent
                                 visible:!root.d.loaded
                                 gradient:Gradient{
-                                    GradientStop{position:0;color:"#100d17"}
-                                    GradientStop{position:.52;color:"#191128"}
-                                    GradientStop{position:1;color:"#0b0910"}
+                                    GradientStop{position:0;color:"#1c1b18"}
+                                    GradientStop{position:.52;color:"#141515"}
+                                    GradientStop{position:1;color:"#0e1010"}
                                 }
                                 Canvas{
                                     anchors.fill:parent
@@ -676,12 +758,12 @@ ApplicationWindow {
                                     onHeightChanged:requestPaint()
                                     onPaint:{
                                         let c=getContext("2d");c.reset()
-                                        c.fillStyle="#36284f"
+                                        c.fillStyle="#292925"
                                         for(let i=12;i<width;i+=16)for(let j=12;j<height;j+=16)c.fillRect(i,j,1.2,1.2)
                                         let y=height*.36
                                         for(let k=-21;k<=21;++k){
                                             let h=(4+Math.pow(.5+.5*Math.cos(k*1.33),2)*42+12*Math.cos(k*.55))*Math.exp(-Math.abs(k)*.078)
-                                            c.fillStyle=(Math.abs(k)<10)?"#ac84ff":"#704aba"
+                                            c.fillStyle=(Math.abs(k)<10)?"#b9a37f":"#786b55"
                                             c.fillRect(width/2+k*width/49,y-h/2,Math.max(1.5,width/110),Math.max(3,h))
                                         }
                                     }
@@ -692,7 +774,7 @@ ApplicationWindow {
                                     Txt{text:"Add a track";anchors.horizontalCenter:parent.horizontalCenter;font.pixelSize:Math.min(19,frame.width/11);font.weight:Font.DemiBold}
                                     Txt{text:"Drop an MP3 or WAV here";anchors.horizontalCenter:parent.horizontalCenter;color:root.dim;font.pixelSize:Math.min(12,frame.width/14)}
                                     Btn{
-                                        primary:true;glyph:"music";text:"Choose file";implicitHeight:36
+                                        objectName:"chooseButton";primary:true;glyph:"music";text:"Choose file";implicitHeight:36
                                         anchors.horizontalCenter:parent.horizontalCenter
                                         onClicked:trackDialog.open()
                                     }
@@ -714,14 +796,14 @@ ApplicationWindow {
                                 x:parent.width*.055;y:parent.height*.087
                                 width:parent.width*(.945-root.d.style.right/100)
                                 height:parent.height*(.913-root.d.style.bottom/100)
-                                border.width:1;border.color:"#aad6cefa";color:"transparent"
+                                border.width:1;border.color:"#99d2c4a9";color:"transparent"
                             }
-                            Rectangle{anchors.fill:parent;border.color:"#302335";border.width:1;color:"transparent"}
+                            Rectangle{anchors.fill:parent;border.color:"#35342f";border.width:1;color:"transparent"}
                         }
                         Rectangle{
                             anchors.fill:parent;visible:drop.containsDrag
-                            color:"#df1e1530";border.color:root.violet;radius:12
-                            Head{text:"Drop your file";anchors.centerIn:parent;color:"#e3d6ff"}
+                            color:"#e01e201f";border.color:root.accent;radius:12
+                            Head{text:"Drop your file";anchors.centerIn:parent;color:"#d0bea0"}
                         }
                     }
                 }
@@ -736,7 +818,7 @@ ApplicationWindow {
         }
         Rectangle{
             Layout.fillWidth:true;Layout.preferredHeight:root.shortWindow?66:86
-            color:"#101012"
+            color:"#0d0e0f"
             Rectangle{width:parent.width;height:1;color:root.edge}
             RowLayout{
                 anchors.fill:parent;anchors.leftMargin:root.compact?14:23;anchors.rightMargin:anchors.leftMargin
@@ -781,14 +863,14 @@ ApplicationWindow {
                             for(let i=0;i<n;i++){
                                 let h=a.length>0?Math.max(3,34*a[Math.floor(a.length*i/n)]):3
                                 let px=rangeBar.inset+rangeBar.span*i/n
-                                c.fillStyle=(px>=start && px<=x && root.d.loaded)?"#a781ff":"#676370"
+                                c.fillStyle=(px>=start && px<=x && root.d.loaded)?"#b09a77":"#525655"
                                 c.fillRect(px,(height-h)/2,2.2,h)
                             }
                             if(root.d.loaded){
                                 c.fillStyle="rgba(4,4,8,0.66)"
                                 c.fillRect(rangeBar.inset,0,start-rangeBar.inset,height)
                                 c.fillRect(end,0,width-rangeBar.inset-end,height)
-                                c.fillStyle="#af91ff"
+                                c.fillStyle="#ae9977"
                                 c.fillRect(start-.65,6,1.3,height-12)
                                 c.fillRect(end-.65,6,1.3,height-12)
                             }
@@ -801,13 +883,13 @@ ApplicationWindow {
                         visible:root.d.loaded
                         x:center-width/2; y:mid-height/2
                         width:rangeBar.closeHandles?20:23;height:width;radius:width/2
-                        color:waveArea.edge===(atStart?1:2)?"#ccbaff":"#9467f5"
-                        border.width:1.2;border.color:"#dbccff"
+                        color:waveArea.edge===(atStart?1:2)?"#d5c19c":"#bca486"
+                        border.width:1.2;border.color:"#d0bea0"
                         Accessible.role:Accessible.Slider
                         Accessible.name:atStart?"Clip start":"Clip end"
                         Accessible.description:studio.time(atStart?root.d.start:root.d.end)
                         Rectangle {
-                            anchors.centerIn:parent; width:3;height:10;radius:1.5;color:"#251346"
+                            anchors.centerIn:parent; width:3;height:10;radius:1.5;color:"#28241e"
                         }
                     }
                     Handle {objectName:"clipIn";atStart:true}
@@ -887,14 +969,20 @@ ApplicationWindow {
             }
             Divider{}
             Flickable{
-                id:styleScroll;visible:!root.controlsCollapsed
+                id:styleScroll
+                property real openRatio:root.controlsCollapsed?0:1
+                Behavior on openRatio {Ease{duration:145}}
+                opacity:openRatio;visible:openRatio>0
+                Layout.maximumHeight:openRatio*root.height
                 Layout.fillWidth:true;Layout.fillHeight:true;Layout.minimumHeight:0
                 contentWidth:width;contentHeight:styleList.implicitHeight
                 boundsBehavior:Flickable.StopAtBounds;clip:true
                 ScrollBar.vertical:ScrollBar{}
+                Inset{first:typeHead;last:rateControl}
+                Inset{first:lightHead;last:particleControl}
+                Inset{first:safeHead;last:guideControl}
                 ColumnLayout{
                     id:styleList;width:styleScroll.width-7;spacing:Math.max(7,Math.min(15,Math.floor((styleScroll.height-419)/14)))
-                    visible:!root.controlsCollapsed
                     RowLayout{
                         Layout.fillWidth:true;spacing:8
                         Txt{text:"Template";font.pixelSize:13;Layout.preferredWidth:61;color:root.dim}
@@ -915,21 +1003,28 @@ ApplicationWindow {
                             labels:["Charcoal","Graphite","Dark Burgundy","Dark Violet","Classic Red","Lagoon","Ember","Cobalt","Rose","Lime"]
                         }
                     }
-                    Divider{}
-                    Cap{text:root.d.style["template"]==="terminal"?"TEXT AND CURSOR":"TEXT"}
-                    Meter{label:"Text size";key:"size";lower:65;upper:140}
-                    Meter{visible:root.d.style["template"]==="terminal";label:"Typing speed";key:"speed";lower:50;upper:180}
-                    Divider{}
-                    Cap{text:"LIGHT AND MOTION"}
-                    Meter{label:"Glow";key:"glow"}
-                    Meter{label:"Bass response";key:"bass"}
-                    Meter{label:"Camera motion";key:"motion"}
-                    Meter{label:"Particles";key:"particles";upper:150;units:""}
-                    Divider{}
-                    Cap{text:"SAFE AREA"}
-                    Meter{label:"Right margin";key:"right";lower:5;upper:30}
-                    Meter{label:"Bottom margin";key:"bottom";lower:10;upper:32}
-                    Check{text:"Show guides in preview";checked:root.bounds;onToggled:root.bounds=checked}
+                    Check{
+                        objectName:"fractureSwitch"
+                        visible:root.d.style["template"]==="orbit"
+                        text:"Fractured Orbit  ·  Experimental";checked:root.d.style.fracturedOrbit
+                        onToggled:studio.style("fracturedOrbit",checked?1:0)
+                    }
+                    Item{implicitHeight:1}
+                    Cap{id:typeHead;text:"TEXT";Layout.leftMargin:10}
+                    Meter{label:"Text size";key:"size";lower:65;upper:140;Layout.leftMargin:10;Layout.rightMargin:10}
+                    Meter{id:rateControl;label:"Typing speed";key:"speed";lower:50;upper:200;Layout.leftMargin:10;Layout.rightMargin:10}
+                    Item{implicitHeight:9}
+                    Cap{id:lightHead;text:"LIGHT AND MOTION";Layout.leftMargin:10}
+                    Meter{label:"Glow";key:"glow";Layout.leftMargin:10;Layout.rightMargin:10}
+                    Meter{label:"Bass response";key:"bass";Layout.leftMargin:10;Layout.rightMargin:10}
+                    Meter{label:"Camera motion";key:"motion";Layout.leftMargin:10;Layout.rightMargin:10}
+                    Meter{id:particleControl;label:"Particles";key:"particles";upper:150;units:"";Layout.leftMargin:10;Layout.rightMargin:10}
+                    Item{implicitHeight:9}
+                    Cap{id:safeHead;text:"SAFE AREA";Layout.leftMargin:10}
+                    Meter{label:"Right margin";key:"right";lower:5;upper:30;Layout.leftMargin:10;Layout.rightMargin:10}
+                    Meter{label:"Bottom margin";key:"bottom";lower:10;upper:32;Layout.leftMargin:10;Layout.rightMargin:10}
+                    Check{id:guideControl;text:"Show guides in preview";checked:root.bounds;onToggled:root.bounds=checked;Layout.leftMargin:10}
+                    Item{implicitHeight:2}
                 }
             }
             Divider{visible:!root.controlsCollapsed}
@@ -941,7 +1036,11 @@ ApplicationWindow {
             }
             ColumnLayout{
                 Layout.fillWidth:true
-                visible:!root.soundCollapsed;spacing:7
+                property real openRatio:root.soundCollapsed?0:1
+                Behavior on openRatio {Ease{duration:135}}
+                opacity:openRatio;visible:openRatio>0;spacing:7;clip:true
+                Layout.maximumHeight:openRatio*implicitHeight
+                Layout.minimumHeight:0
                 Meter{label:"MP4 volume";key:"outputGainDb";lower:-18;upper:0;units:" dB"}
                 Meter{label:"Preview volume";key:"previewVolume";lower:0;upper:100}
                 Txt{
@@ -952,10 +1051,10 @@ ApplicationWindow {
             }
             Item{visible:root.controlsCollapsed;Layout.fillHeight:true}
             Rectangle{
-                Layout.fillWidth:true;implicitHeight:44;color:"#19191d";radius:9
+                Layout.fillWidth:true;implicitHeight:44;color:"#111213";radius:9
                 RowLayout{
                     anchors.fill:parent;anchors.leftMargin:12;anchors.rightMargin:12;spacing:8
-                    Rectangle{implicitWidth:7;implicitHeight:7;radius:4;color:root.d.model.indexOf("Whisper")===0?"#79dbbc":"#efb576"}
+                    Rectangle{implicitWidth:7;implicitHeight:7;radius:4;color:root.d.model!=="Model unavailable"?"#95ae9c":"#e2a36d"}
                     Txt{text:root.d.model;font.pixelSize:12;color:root.dim;Layout.fillWidth:true}
                     Btn{flatLook:true;glyph:"dots";hint:"Model and cache";onClicked:options.open()}
                 }
@@ -968,15 +1067,53 @@ ApplicationWindow {
         onDropped:function(e){if(e.hasUrls && e.urls.length){root.openLocal(e.urls[0]);e.acceptProposedAction()}}
     }
 
-    FileDialog{
+    // Qt Basic uses the light role for its header/footer and an uncoloured
+    // Rectangle for breadcrumbs. Restrict these overrides to open pickers.
+    component OpenPicker: FileDialog {
+        id:picker
         options:FileDialog.DontUseNativeDialog
-        id:openDialog;title:"Open a project or track"
+        onVisibleChanged:if(visible)Qt.callLater(picker.decorate)
+        function decorate() {
+            if(!visible)return
+            const page=studio.pickerSurface()
+            if(!page)return
+            function tint(item) {
+                if(item.palette!==undefined){
+                    item.palette.window="#171818"
+                    item.palette.windowText="#e9e9e7"
+                    item.palette.base="#101112"
+                    item.palette.button="#252625"
+                    item.palette.buttonText="#e9e9e7"
+                    item.palette.text="#e9e9e7"
+                    item.palette.dark="#323332"
+                    item.palette.light="#212222"
+                    item.palette.midlight="#30312e"
+                    item.palette.highlight="#a38e6e"
+                    item.palette.highlightedText="#ede4d5"
+                }
+                if(item.background && item.background.radius!==undefined)
+                    item.background.radius=8
+                if(item.upButton && item.background){
+                    item.background.color="#111212"
+                    item.background.border.color="#373833"
+                    item.upButton.icon.color="#d0bea0"
+                }
+                if(item.indicator&&item.indicator.color!==undefined)
+                    item.indicator.color="#c4c5c2"
+                if(item.children)for(const child of item.children)tint(child)
+            }
+            tint(page)
+            if(page.parent && page.parent!==root.contentItem && page.parent.palette)
+                page.parent.palette.light="#212222"
+        }
+    }
+    OpenPicker{
+        id:openDialog;objectName:"projectPicker";title:"Open a project or track"
         nameFilters:["Projects and audio (*.studio *.clsproj *.mp3 *.wav)","Projects (*.studio *.clsproj)","Music (*.mp3 *.wav)"]
         onAccepted:root.openLocal(selectedFile)
     }
-    FileDialog{
-        options:FileDialog.DontUseNativeDialog
-        id:trackDialog;title:"Choose a track";nameFilters:["Audio (*.mp3 *.wav)"]
+    OpenPicker{
+        id:trackDialog;objectName:"trackPicker";title:"Choose a track";nameFilters:["Audio (*.mp3 *.wav)"]
         onAccepted:root.openLocal(selectedFile)
     }
     FileDialog{
@@ -986,10 +1123,10 @@ ApplicationWindow {
     }
     FileDialog{
         options:FileDialog.DontUseNativeDialog
-        id:saveDialog;title:"Save project";fileMode:FileDialog.SaveFile
+        id:saveDialog;objectName:"savePicker";title:"Save project";fileMode:FileDialog.SaveFile
         nameFilters:["Echo Labs Studio (*.studio)"];defaultSuffix:"studio"
         onAccepted:{if(studio.save(selectedFile.toString())&&root.afterSave)root.switchFile();root.afterSave=false}
-        onRejected:root.afterSave=false
+        onRejected:{root.afterSave=false;if(root.pending===":update")root.pending=""}
     }
     FileDialog{
         options:FileDialog.DontUseNativeDialog
@@ -1026,7 +1163,7 @@ ApplicationWindow {
         }
     }
     Sheet{
-        id:options;size:478
+        id:options;objectName:"settingsSheet";size:478
         contentItem:ColumnLayout{
             spacing:14
             SheetTitle{title:"Project and settings";sheet:options}
@@ -1041,7 +1178,7 @@ ApplicationWindow {
             Btn{text:"Choose folder";glyph:"folder";onClicked:{options.close();folderDialog.open()}}
             Divider{}
             Cap{text:"LOCAL TRANSCRIPTION"}
-            Notes{text:root.d.model+". Multilingual Base and Small models in Q5_1 format are supported. Audio and lyrics stay on your computer."}
+            Notes{text:root.d.model+". Large-v3 Turbo (Q5_0), Base and Small (Q5_1) are supported. Audio and lyrics stay on this computer."}
             RowLayout{
                 Btn{text:"Import model";onClicked:{options.close();modelDialog.open()}}
                 Btn{text:"Clear cache";onClicked:{studio.clearCache();options.close()}}
@@ -1055,14 +1192,38 @@ ApplicationWindow {
             }
         }
     }
+    Timer {
+        id:offerUpdate
+        interval:400
+        onTriggered:{
+            if(!root.shortcutAllowed()||studio.playing||openDialog.visible||trackDialog.visible||
+                    subDialog.visible||saveDialog.visible||movieDialog.visible||folderDialog.visible||
+                    audioDialog.visible||modelDialog.visible)interval=2400
+            else{interval=400;updateSheet.open();return}
+            restart()
+        }
+    }
     Sheet{
-        id:updateSheet;size:458
+        id:updateSheet;objectName:"updateSheet";size:458
         property string releaseVersion:""
         contentItem:ColumnLayout{
             spacing:16
             SheetTitle{title:"New version available · "+updateSheet.releaseVersion;sheet:updateSheet}
-            Notes{text:"Open the link in your browser and extract the ZIP manually. The current version will stay in place."}
-            Btn{primary:true;Layout.fillWidth:true;text:"Download Windows x64 ZIP";onClicked:{studio.openUpdate();updateSheet.close()}}
+            Notes{text:"Studio will verify the Windows x64 ZIP from GitHub, install it next to this version and restart. This copy stays available."}
+            Notes{visible:root.d.loaded;text:"Your project will be saved and reopened after the update."}
+            RowLayout{
+                Btn{objectName:"updateLater";text:"Later";onClicked:updateSheet.close()}
+                Btn{objectName:"installUpdate";primary:true;Layout.fillWidth:true;enabled:!studio.checkingUpdates&&!studio.busy
+                    text:root.d.loaded&&(!root.d.projectFile||root.d.dirty)?"Save and update":"Install and restart"
+                    onClicked:{
+                        updateSheet.close()
+                        if(root.d.loaded&&(!root.d.projectFile||root.d.dirty)){
+                            root.pending=":update"
+                            root.saveFile(false,true)
+                        }else studio.installUpdate(updateSheet.releaseVersion)
+                    }
+                }
+            }
         }
     }
     Sheet{
@@ -1071,11 +1232,11 @@ ApplicationWindow {
             spacing:17
             Head{text:studio.status;Layout.fillWidth:true;font.pixelSize:15;wrapMode:Text.WordWrap}
             Rectangle{
-                Layout.fillWidth:true;height:6;radius:3;color:"#312d39"
-                Rectangle{height:parent.height;radius:3;width:parent.width*studio.progress/100;color:root.violet}
+                Layout.fillWidth:true;height:6;radius:3;color:"#343534"
+                Rectangle{height:parent.height;radius:3;width:parent.width*studio.progress/100;color:root.accent;Behavior on width {Ease{duration:90}}}
             }
             RowLayout{
-                CodeText{text:studio.progress+"%";color:root.lilac;Layout.fillWidth:true}
+                CodeText{text:studio.progress+"%";color:root.valueInk;Layout.fillWidth:true}
                 Btn{id:cancelButton;objectName:"cancelButton";text:"Cancel";onClicked:studio.cancel()}
             }
         }
@@ -1105,7 +1266,7 @@ ApplicationWindow {
                     id:pasteBox;placeholderText:"Type or paste lyrics…"
                     selectByMouse:true;wrapMode:TextEdit.Wrap;color:root.fg
                     padding:13;font.pixelSize:14
-                    background:Rectangle{color:"#1c1c22";radius:8;border.color:"#3a3645"}
+                    background:Rectangle{color:"#17191a";radius:8;border.color:"#343535"}
                 }
             }
             Check{text:"Replace locked lines too";checked:root.replaceLocked;onToggled:root.replaceLocked=checked}
@@ -1150,7 +1311,7 @@ ApplicationWindow {
             }
             Notes{text:"Edited times are locked and kept when you transcribe again."}
             RowLayout{
-                Btn{visible:root.editIndex>=0;flatLook:true;ink:"#ff8792";text:"Delete";onClicked:{let i=root.editIndex;editSheet.close();studio.remove(i)}}
+                Btn{visible:root.editIndex>=0;flatLook:true;ink:"#e39486";text:"Delete";onClicked:{let i=root.editIndex;editSheet.close();studio.remove(i)}}
                 Btn{
                     visible:root.editIndex>=0;flatLook:true;glyph:"lock"
                     text:root.editIndex>=0&&root.editIndex<root.d.lines.length&&root.d.lines[root.editIndex].locked?"Unlock":"Lock"
@@ -1207,14 +1368,14 @@ ApplicationWindow {
             spacing:15
             SheetTitle{title:"Your clip is ready";sheet:resultSheet}
             RowLayout{
-                Glyph{icon:"check";ink:"#7ae3ba"}
-                Txt{text:"Video, audio and sync verified";color:"#96e8c9"}
+                Glyph{icon:"check";ink:"#95ae9c"}
+                Txt{text:"Video, audio and sync verified";color:"#b3c8b6"}
             }
             Notes{text:studio.result;wrapMode:Text.WrapAnywhere;maximumLineCount:4;elide:Text.ElideMiddle}
             CodeText{text:root.resultInfo;color:root.dim;Layout.fillWidth:true}
             RowLayout{
-                Btn{text:"Play";glyph:"play";primary:true;Layout.fillWidth:true;onClicked:studio.showOutput(true)}
-                Btn{text:"Show in folder";glyph:"folder";Layout.fillWidth:true;onClicked:studio.showOutput(false)}
+                Btn{objectName:"resultPlay";text:"Play";glyph:"play";primary:true;Layout.fillWidth:true;onClicked:studio.showOutput(true)}
+                Btn{objectName:"resultFolder";text:"Show in folder";glyph:"folder";Layout.fillWidth:true;onClicked:studio.showOutput(false)}
             }
             RowLayout{
                 Btn{text:"Save as…";Layout.fillWidth:true;onClicked:movieDialog.open()}
@@ -1228,9 +1389,9 @@ ApplicationWindow {
         width:Math.min(root.width-56,590)
         padding:14
         closePolicy:Popup.CloseOnEscape|Popup.CloseOnPressOutside
-        background:Rectangle{color:root.errorMessage?"#3b2028":"#262131";radius:10;border.color:root.errorMessage?"#a84d5b":"#51406a"}
+        background:Rectangle{color:root.errorMessage?"#322321":"#212322";radius:10;border.color:root.errorMessage?"#774f48":"#40413d"}
         contentItem:RowLayout{
-            Txt{font.pixelSize:18;text:root.errorMessage?"!":"i";color:root.errorMessage?"#ff9ba7":root.lilac}
+            Txt{font.pixelSize:18;text:root.errorMessage?"!":"i";color:root.errorMessage?"#e89784":root.valueInk}
             Txt{text:root.lastMessage;wrapMode:Text.Wrap;Layout.fillWidth:true;elide:Text.ElideNone}
             Btn{glyph:"close";flatLook:true;implicitHeight:24;onClicked:toast.close()}
         }

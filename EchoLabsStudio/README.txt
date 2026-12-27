@@ -1,31 +1,45 @@
-Echo Labs Studio 0.9.3   |   Windows x64
-Local update for an existing 0.9.2 installation
+Echo Labs Studio 0.9.4  |  Private Windows x64 test build
 
-1. Extract the entire ZIP into a new folder. Keep your 0.9.2 folder in place.
-2. Drag the old folder containing CodeLyricsStudio.exe onto Prepare.cmd in
-   the new folder. Select the folder itself, not the EXE or a ZIP.
-3. When the copy finishes, open Echo Labs Studio.exe in the new folder.
+1. Extract the whole Windows ZIP to a writable local folder. Keep the
+   folders next to Echo Labs Studio.exe. No earlier installation, setup
+   script, IDE or model download is required.
+2. Launch Echo Labs Studio.exe. Drop an MP3 or WAV, or use Choose File.
+   The default selection covers the whole song. Drag the round endpoints
+   to trim. The white playhead moves independently.
+3. Press Create to transcribe locally and export. For English songs, try
+   English if Auto gets the language wrong. CPU transcription of a full
+   song can take several minutes. The original file is never rewritten.
+4. Review Check timing flags. Import an SRT or LRC with the correct time
+   origin, paste lyrics, or use the line editor. Manual line and word
+   intervals are protected. A line may start where the previous one ends.
+   Paste a single extra line in a gap or at the beginning to append it.
+   For manual work without recognition, use + or import subtitles.
+5. Preview with Space outside text fields. Preview volume and MP4 gain
+   are independent. Typing speed changes how quickly each word appears
+   without moving its start. Choose one of ten templates and ten palettes.
+   Orbit has an optional fractured record variation.
+6. Save your work as .studio. Existing .clsproj projects can be opened.
+   Keep the original track beside the project where possible.
+   Create saves a new 1080 x 1920, 60 fps H.264 MP4 with stereo AAC.
+   The result window offers Play, Show in folder and Save as.
 
-You can also open Command Prompt in the extracted 0.9.3 folder and run
-    Prepare.cmd "D:\Apps\Echo Labs Studio"
+Settings (gear)
+Use the existing project and settings panel to change the export folder,
+open or save a project, import a verified model, clear the transcript
+cache or manually check for updates. Studio also checks the project's
+official GitHub release metadata on startup and every six hours. An
+offline computer can still edit, recognize and export. Audio, lyrics,
+file paths and projects are not uploaded.
 
-Allow about 600 MB for the local runtime copy. Prepare.cmd copies only the
-files listed in runtime.txt. It leaves the old files, projects, audio and
-settings in place. It makes no network requests. If interrupted, extract
-the update again to an empty folder before retrying.
+Only an explicit installation click downloads a release. The ZIP size
+and SHA-256 must match the official GitHub Releases response over HTTPS.
+This is GitHub provenance, not a separate publisher signature. Studio
+saves your current project and extracts the new build alongside this one.
+Use the new folder after a successful restart. This folder remains usable.
 
-Using the editor
-- Drop an MP3, WAV, .studio or .clsproj file into the window.
-- New tracks start at 00:00 and use the whole song. Drag the two round
-  handles to select a clip, or set Start and Duration. Click the waveform
-  to seek within the clip. The white cursor shows the current position.
-- Press Space to preview. Use Transcribe, import SRT or LRC, or paste lyrics.
-  Edit a line to correct its text or timing. Word times can be approximate.
-- Choose a template and a palette in Appearance. Create exports the current
-  selection as a 1080 x 1920, 60 fps MP4. The original audio stays unchanged.
-- Ctrl+S saves the project. Use Save as to create a new .studio copy of an
-  older project. Keep the audio with your project. The file refers to it.
+Keep the full ZIP structure intact. For offline use, the Windows audio
+device must be enabled. Vulkan recognition, Direct3D rendering and NVENC
+depend on compatible drivers. The CPU fallback needs no CUDA installation.
+If vocals are buried in the mix, words can be missing or mistimed. Review
+the preview before sharing. See licenses/Notices.txt for third-party terms.
 
-The executable uses the Qt, MinGW, FFmpeg and model files from your previous
-installation. Those files are not included in this update. See licenses
-for the third-party notices. No test audio or user material is included.

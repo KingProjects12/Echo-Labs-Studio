@@ -80,7 +80,19 @@ if(ECHO_CONFIRMED_RELEASE AND ECHO_RELEASE_REPOSITORY MATCHES "^[A-Za-z0-9-]+/[A
 endif()
 if(WIN32)
     target_link_libraries(StudioEngine PUBLIC d3d11 d3dcompiler dxgi winmm)
-    set(ICON_FILE app/Studio.rc)
+    if(MINGW AND NOT CMAKE_CROSSCOMPILING)
+        # Native MinGW windres can break when CMake injects quoted Qt include paths.
+        # The resource needs only Windows headers and the icon; use a relative input and temp-file preprocessing.
+        enable_language(RC)
+        set(ICON_FILE "${CMAKE_CURRENT_BINARY_DIR}/studio-icon.obj")
+        add_custom_command(OUTPUT "${ICON_FILE}"
+            COMMAND "${CMAKE_RC_COMPILER}" --use-temp-file -O coff -i Studio.rc -o "${ICON_FILE}"
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/app"
+            DEPENDS app/Studio.rc assets/studio.ico VERBATIM)
+        set_source_files_properties("${ICON_FILE}" PROPERTIES GENERATED TRUE EXTERNAL_OBJECT TRUE)
+    else()
+        set(ICON_FILE app/Studio.rc)
+    endif()
 endif()
 file(GLOB resources CONFIGURE_DEPENDS app/*.qml assets/*.ttf assets/*.png assets/*.ico render/*.hlsl)
 add_custom_command(OUTPUT qrc_studio.cpp COMMAND ${RCC_TOOL} --no-compress --name studio --output ${CMAKE_CURRENT_BINARY_DIR}/qrc_studio.cpp ${CMAKE_CURRENT_SOURCE_DIR}/studio.qrc DEPENDS studio.qrc ${resources} VERBATIM)

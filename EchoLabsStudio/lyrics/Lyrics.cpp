@@ -143,41 +143,6 @@ Lines mergeSpeech(const Lines &old,const Lines &incoming,int start,int end,int d
     std::stable_sort(result.begin(),result.end(),[](const Line &a,const Line &b){return a.begin<b.begin;});
     validate(result,duration);return result;
 }
-Lines matchText(const QString &text,const Project &project,bool &aligned) {
-    QStringList lines;
-    for(auto &s:text.split('\n',Qt::SkipEmptyParts))if(!s.trimmed().isEmpty())lines.append(s.simplified());
-    if(lines.isEmpty()||text.size()>100000)throw Error("Paste up to 100,000 characters with one phrase per line.");
-    auto &clip=project.clip;
-    QVector<Word> existing;
-    for(auto &l:project.lines)for(auto &w:l.words)if(w.begin>=clip.start&&w.end<=clip.end())existing.append(w);
-    int cursor=0,hits=0,all=0;Lines matched;
-    for(auto &s:lines){
-        auto words=tokens(s);all+=words.size();QVector<Word> found;
-        for(auto &part:words){
-            for(int i=cursor;i<qMin(cursor+14,int(existing.size()));++i){
-                if(existing[i].text.compare(part,Qt::CaseInsensitive)==0){
-                    found.append(existing[i]);cursor=i+1;++hits;break;
-                }
-            }
-        }
-        if(!found.isEmpty()){
-            auto l=estimated(s,found.first().begin,found.last().end,"aligned",true);
-            if(found.size()==words.size()){
-                l.words=found;for(int i=0;i<words.size();++i)l.words[i].text=words[i];
-            }else l.review=true;
-            matched.append(l);
-        }
-    }
-    aligned=matched.size()==lines.size()&&all>0&&hits*10>=all*7;
-    if(aligned)return matched;
-    Lines out;
-    for(int i=0;i<lines.size();++i){
-        auto l=estimated(lines[i],clip.start+int(qint64(clip.length)*i/lines.size()),
-                clip.start+int(qint64(clip.length)*(i+1)/lines.size()),"manual",true);
-        l.review=true;out.append(l);
-    }
-    return out;
-}
 QVector<Piece> code(const Line &line) {
     QVector<Piece> out;
     for(int i=0;i<line.words.size();++i){
@@ -190,12 +155,21 @@ QVector<Piece> code(const Line &line) {
     }
     return out;
 }
-int visibleCount(const Piece &piece,double ms,int speed) {
-    if(ms<piece.start)return 0;
-    int n=int(piece.display.size());
-    if(ms>=piece.end)return n;
-    const double span=piece.end-piece.start;
-    double typing=qMax(1.,qMin(span*.92,qMin(span*.78,96.*n)*100./qMax(speed,1)));
-    return qMin(n,1+int((ms-piece.start)*n/typing));
+
+// Source-time only. Never accumulate a per-frame delay or move the next word.
+double reveal(const Piece &p,double ms,int speed){
+    if(ms<p.start)return 0.;
+    if(ms>=p.end)return 1.;
+    const double span=std::max(1,p.end-p.start);
+    const double duration=std::clamp(std::min(.70*span,80.*p.display.size())*
+        100./std::clamp(speed,50,200),1.,std::max(1.,span*.96));
+    return std::clamp((ms-p.start)/duration,0.,1.);
+}
+int visibleCount(const Piece &p,double ms,int speed){
+    if(ms<p.start||p.display.isEmpty())return 0;
+    const int size=int(p.display.size());
+    int count=std::min(size,1+int(size*reveal(p,ms,speed)));
+    if(count<size&&p.display[count].isLowSurrogate())++count;
+    return count;
 }
 }

@@ -26,7 +26,7 @@ Style Style::forNewTrack()const{
 }
 QVariantMap Style::settings()const {
     return {{"palette",palette},{"template",videoTemplate},{"size",size},{"speed",speed},{"glow",glow},{"bass",bass},{"motion",motion},
-            {"particles",particles},{"right",right},{"bottom",bottom},{"seed",seed}};
+            {"particles",particles},{"right",right},{"bottom",bottom},{"seed",seed},{"fracturedOrbit",fracturedOrbit}};
 }
 Style Style::from(const QVariantMap &data) {
     Style s;
@@ -34,7 +34,8 @@ Style Style::from(const QVariantMap &data) {
     if(accepts("palette",pal))s.palette=pal;
     if(accepts("template",mode))s.videoTemplate=mode;
     auto set=[&](QString key,int &v,int lo,int hi){ v=qBound(lo,data.value(key,v).toInt(),hi);};
-    set("size",s.size,65,140);set("speed",s.speed,50,180);set("glow",s.glow,0,100);
+    s.fracturedOrbit=data.value("fracturedOrbit",false).toBool();
+    set("size",s.size,65,140);set("speed",s.speed,50,200);set("glow",s.glow,0,100);
     set("bass",s.bass,0,100);set("motion",s.motion,0,100);set("particles",s.particles,0,150);
     set("right",s.right,5,30);set("bottom",s.bottom,10,32);set("seed",s.seed,1,999999);
     return s;

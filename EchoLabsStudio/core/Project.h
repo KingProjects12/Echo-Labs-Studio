@@ -18,6 +18,7 @@ struct Style {
     static const QStringList &palettes();
     static bool accepts(const QString &name,const QString &id);
     Style forNewTrack() const;
+    bool fracturedOrbit=false;
     int size=100,speed=100,glow=45,bass=65,motion=25,particles=112,right=15,bottom=17,seed=42;
     QVariantMap settings() const;
     static Style from(const QVariantMap &data);

@@ -381,7 +381,7 @@ static void drawLyrics(QPainter &g,const Project &p,const QVector<Row> &rows,dou
             bool active=now>=w.start&&now<w.end;
             const bool sung=now>=w.end;
             double x=x0+step*part.offset,len=w.display.size()*step;
-            double progress=qBound(0.,(now-w.start)/qMax(1,w.end-w.start),1.);
+            double progress=reveal(w,now,s.speed);
             QColor ink=QColor(sung?c.text:c.secondary);
             if(active){
                 if(player){
@@ -418,7 +418,8 @@ QImage Scene::frame(const Project &p,const QVector<Row> &rows,double ms,int w){
     g.scale(w/1080.,w/1080.);
     auto &s=p.style;
     double bass=p.audio->at(ms+p.clip.start).bass*s.bass*.01;
-    particles(g,s,ms*.001,bass);drawHeader(g,p,bass);
+    if(s.videoTemplate!="orbit"||!s.fracturedOrbit)particles(g,s,ms*.001,bass);
+    drawHeader(g,p,bass);
     Cursor tip;
     if(!c.classic){
         tip.r=qRed(c.shine)/255.f;tip.g=qGreen(c.shine)/255.f;tip.b=qBlue(c.shine)/255.f;

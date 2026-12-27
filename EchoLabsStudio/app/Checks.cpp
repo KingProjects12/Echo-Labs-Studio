@@ -339,6 +339,10 @@ struct Checks : QObject {
         if(phase==0&&has("--legacy")&&(p.style.palette!="blood"||p.style.videoTemplate!="terminal")){finish(60);return;}
         if(phase==0&&has("--menu-check")&&!checkMenu()){finish(62);return;}
         if(phase==0&&has("--range-check")&&!checkRange()){finish(63);return;}
+        if(phase==0&&has("--speed")){
+            int speed=opt("--speed").toInt();s->style("speed",speed);
+            if(p.style.speed!=speed){finish(65);return;}
+        }
         if(has("--roundtrip")&&phase==2){
             bool intact=p.style.settings()==savedProject.style.settings()&&
                 p.clip.start==savedProject.clip.start&&p.clip.length==savedProject.clip.length&&
@@ -346,6 +350,15 @@ struct Checks : QObject {
             write(QString("round trip %1 template=%2 palette=%3 gain=%4").arg(intact).arg(p.style.videoTemplate,p.style.palette).arg(p.outputGainDb));
             if(!intact){finish(52);return;}
         }else if(phase==0&&!has("--reopened")&&!selectLook()){finish(51);return;}
+        if(phase==0&&has("--fractured")){
+            auto *box=control("fractureSwitch");
+            if(!box||p.style.videoTemplate!="orbit"){finish(66);return;}
+            if(!box->property("checked").toBool()){
+                box->setProperty("checked",true);
+                QMetaObject::invokeMethod(box,"toggled");
+            }
+            if(!p.style.fracturedOrbit){finish(67);return;}
+        }
         if(has("--edit-project")){editProject();return;}
         if(phase!=2&&!adjustAudio()){finish(45);return;}
         if(has("--play-check")){playCheck();return;}

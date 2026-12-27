@@ -4,6 +4,7 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QCoreApplication>
+#include <QGuiApplication>
 #include <QStandardPaths>
 #include <QSettings>
 #include <QMediaDevices>
@@ -27,6 +28,29 @@ Studio::~Studio(){
     stopAudio();job.cancel();if(worker.joinable())worker.join();
     QSettings().setValue("style",p.style.settings());
     QSettings().setValue("previewVolume",previewVolume);
+}
+QQuickItem *Studio::pickerSurface() const {
+    // Popup.Window and Popup.Item use different parents across Qt 6.8 builds.
+    // Restrict the QML palette walk to the open Quick dialog, never the editor.
+    auto search=[](auto &&visit,QQuickItem *item)->QQuickItem* {
+        if(!item||!item->isVisible())return nullptr;
+        if(item->objectName()=="fileDialogListView"){
+            auto *page=item;
+            while(auto *parent=page->parentItem()){
+                if(!parent->parentItem()||parent->inherits("QQuickOverlay"))break;
+                page=parent;
+                if(page->inherits("QQuickPopupItem"))break;
+            }
+            return page;
+        }
+        for(auto *child:item->childItems())if(auto *page=visit(visit,child))return page;
+        return nullptr;
+    };
+    for(auto *native:QGuiApplication::topLevelWindows()){
+        auto *w=qobject_cast<QQuickWindow*>(native);
+        if(w&&w->isVisible())if(auto *page=search(search,w->contentItem()))return page;
+    }
+    return nullptr;
 }
 QString Studio::local(QString value)const {
     if(value.startsWith("file:",Qt::CaseInsensitive))return QUrl(value).toLocalFile();
@@ -219,12 +243,46 @@ bool Studio::importFile(QString path,bool relative,bool replaceLocked){
 }
 bool Studio::paste(QString text,bool replaceLocked){
     if(!p.audio||inTask)return false;
+    text=text.trimmed();
+    if(text.isEmpty()||text.size()>100000){problem("Paste up to 100,000 characters with one phrase per line.");return false;}
     try{
-        bool aligned=false;auto added=matchText(text,p,aligned);
-        auto merged=combine(p.lines,added,p.duration(),replaceLocked);
-        p.clip.automatic=false;
-        if(!updateLines(merged))return false;
-        Q_EMIT message(aligned?"Lyrics matched to the previous transcript.":"Few words matched. During playback, click the marker on a line to set its start.",false);
+        if(!text.contains('\n')&&!replaceLocked&&!p.lines.isEmpty()){
+            auto next=insertPhrase(p,text,p.clip.start+at);
+            p.clip.automatic=false;
+            return updateLines(next);
+        }
+        for(const auto &row:text.split('\n',Qt::SkipEmptyParts))
+            if(row.size()>1500||(!row.trimmed().isEmpty()&&tokens(row).isEmpty()))
+                throw Error("Each line needs a word and at most 1,500 characters.");
+        launch("Aligning pasted lyrics",[this,source=p,text,replaceLocked](const Job &j)mutable->Done{
+            bool aligned=false,failed=false;
+            auto rows=matchText(text,source,aligned);
+            if(!aligned&&QFileInfo::exists(modelPath(source.language))){
+                try{
+                    auto probe=source;probe.clip.automatic=false;
+                    auto result=recognize(probe,j);j.check();
+                    if(!result.rows.isEmpty()){
+                        probe.lines=result.rows;
+                        auto alternative=matchText(text,probe,aligned);
+                        if(aligned)rows=std::move(alternative);
+                    }
+                }catch(const Error &){failed=true;}
+            }
+            // A pasted block replaces only rows inside the current selection.
+            // Never erase intervals outside the clip or a crossing boundary.
+            auto originals=source.lines;
+            if(replaceLocked)for(auto &line:originals)
+                if(line.begin>=source.clip.start&&line.end<=source.clip.end())line.locked=false;
+            auto merged=mergeSpeech(originals,rows,source.clip.start,source.clip.end(),source.duration());
+            j.check();
+            return [this,merged=std::move(merged),aligned,failed]{
+                p.clip.automatic=false;
+                if(!updateLines(merged))return;
+                Q_EMIT message(aligned?"Aligned to the transcript. Review marked lines.":
+                    failed?"Alignment uses the waveform because speech inference was unavailable.":
+                    "Approximate timing. Use the clock on a line during playback to set its start.",false);
+            };
+        });
         return true;
     }catch(const Error &e){problem(QString::fromUtf8(e.what()));return false;}
 }

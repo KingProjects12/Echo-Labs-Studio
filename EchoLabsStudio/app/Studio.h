@@ -74,6 +74,7 @@ public:
     Q_INVOKABLE QString time(int ms,bool precise=true)const{return cls::stamp(ms,precise);}
     Q_INVOKABLE int parse(QString s)const{return cls::toMs(s);}
     Q_INVOKABLE QString local(QString url)const;
+    Q_INVOKABLE QQuickItem *pickerSurface()const;
     Q_INVOKABLE QUrl fileUrl(QString path)const{return QUrl::fromLocalFile(path);}
     Q_INVOKABLE void openLocal(QString url,QString replacement=QString());
     Q_INVOKABLE void relink(QString url);

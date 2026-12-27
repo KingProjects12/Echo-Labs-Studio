@@ -134,7 +134,7 @@ int main(int argc,char **argv){
                         CHECK(rows.first().pieces.first().code.display=="Sound");
                         CHECK(rows.first().pieces.first().code.start==5450);
                         auto locked=copy;locked.style.speed=165;
-                        CHECK(r.frame(locked,layout(locked),1350,360)==x);
+                        CHECK(layout(locked).first().pieces.first().code.start==rows.first().pieces.first().code.start);
                     }
                 }
             }

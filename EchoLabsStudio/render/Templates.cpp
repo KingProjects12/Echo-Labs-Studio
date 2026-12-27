@@ -2,6 +2,8 @@
 #include "render/Colors.h"
 #include <QPainter>
 #include <QPainterPath>
+#include <QRandomGenerator>
+#include <array>
 #include <QFontMetricsF>
 #include <QLinearGradient>
 #include <QRadialGradient>
@@ -64,7 +66,7 @@ class Composition {
     }
     // Use one fixed logical font metric, including when previews are downsampled.
     void label(const QString &value,double cx,double cy,double px,double width,QColor ink,
-               Qt::Alignment align=Qt::AlignHCenter,bool bold=true){
+               Qt::Alignment align=Qt::AlignHCenter,bool bold=true,int lit=-1){
         if(value.isEmpty()||width<=0)return;
         auto f=face(px,bold);
         double extent=QFontMetricsF(f).horizontalAdvance(value);
@@ -73,8 +75,13 @@ class Composition {
         auto shown=fm.elidedText(value,Qt::ElideRight,int(width));
         double len=fm.horizontalAdvance(shown);
         double left=align==Qt::AlignLeft?cx:align==Qt::AlignRight?cx-len:cx-.5*len;
-        g.setPen(ink);g.setFont(f);
-        g.drawText(QPointF(left,cy+(fm.ascent()-fm.descent())*.5),shown);
+        g.setFont(f);
+        const auto pos=QPointF(left,cy+(fm.ascent()-fm.descent())*.5);
+        if(lit>=0&&lit<shown.size()){
+            g.setPen(color(c.muted,205));g.drawText(pos,shown);
+            shown=shown.left(lit);
+        }
+        g.setPen(ink);g.drawText(pos,shown);
     }
     const Piece &active()const{return rows[row].pieces[word].code;}
     // Center a timed row. The active word uses the accent, including when the
@@ -88,15 +95,72 @@ class Composition {
         g.setFont(f);
         for(const auto &item:line.pieces){
             const auto &bit=item.code;
-            g.setPen(color(now>=bit.end?c.text:now>=bit.start?c.accent:c.muted));
-            g.drawText(QPointF(left+item.offset*step,cy+(fm.ascent()-fm.descent())*.5),bit.display);
+            auto pt=QPointF(left+item.offset*step,cy+(fm.ascent()-fm.descent())*.5);
+            const int n=visibleCount(bit,now,s.speed);
+            if(n<bit.display.size()){
+                g.setPen(color(c.muted));g.drawText(pt,bit.display);
+            }
+            if(n>0){
+                g.setPen(color(now>=bit.end?c.text:c.accent));
+                g.drawText(pt,bit.display.left(n));
+            }
         }
     }
-    void groove(){
-        const double cy=top+.35*h;
-        const double radius=std::min(w*.36,h*.285)*(1+.029*bass);
-        const double spin=sec*(.36+motion*.68);
-        light(x,cy,radius*1.42,106);
+    // The optional disc uses three angular sectors. Build both sides of
+    // each fracture from the same vertices so the grooves remain registered.
+    void fragments(double cy,double radius,double spin){
+        static const QStringList code{"::","int","{}","++","<T>","0x","->","if()","&x","//"};
+        QRandomGenerator rng(s.seed);
+        g.save();
+        const double low=top+h*.69;
+        g.setClipRect(QRectF(l,top,w,low-top),Qt::IntersectClip);
+        for(int i=0;i<s.particles;++i){
+            const double u=rng.generateDouble(),v=rng.generateDouble(),depth=rng.generateDouble();
+            const double alpha=.22+.66*std::pow(.5+.5*std::sin(2.4*sec+v*81),3.);
+            double tx=l+w*u+motion*(14+depth*19)*std::sin(3.*sec+41*v);
+            double ty=top+std::fmod((1.+v)*(low-top)+(low-top)*1000.-sec*(7+depth*31),low-top);
+            if(std::hypot(tx-x,ty-cy)<radius*1.185+7)continue;
+            int opacity=std::clamp(int(alpha*(156+67*bass)),0,232);
+            if(i%5==0){
+                auto token=code[int(u*327)%code.size()];
+                label(token,tx,ty,16+depth*10,72,color(c.light,opacity));
+            }else{
+                double length=7+depth*16;
+                box(tx,ty,length,2+depth*2,color(c.accent,opacity));
+                if(i%3==0)box(tx+length+2,ty-4,length*.45,2,color(c.light,opacity));
+            }
+        }
+        g.restore();
+        const double turn=spin-.153;
+        auto point=[&](double a,double r,double tangent=0.){
+            return QPointF(x+radius*(r*std::cos(a)-tangent*std::sin(a)),
+                          cy+radius*(r*std::sin(a)+tangent*std::cos(a)));
+        };
+        const double angles[]={-1.155+turn,.857+turn,3.034+turn,tau-1.155+turn};
+        std::array<QPolygonF,3> seams;
+        for(int i=0;i<3;++i){
+            double a=angles[i];
+            seams[i]<<point(a,0)<<point(a,.237,i==0?-.03:.055)<<point(a,.345,.047)
+                    <<point(a,.525,-.017)<<point(a,.589,.054)<<point(a,.836,-.047)
+                    <<point(a,1.178);
+        }
+        const double spread=5.1+4.*bass+motion*3.2*(1+std::sin(sec*2.2));
+        for(int i=0;i<3;++i){
+            QPolygonF edge=seams[i];
+            const double mid=.5*(angles[i]+angles[i+1]);
+            for(int k=1;k<9;++k)edge<<point(angles[i]+(angles[i+1]-angles[i])*k/9.,1.178);
+            auto &next=seams[(i+1)%3];
+            for(int k=int(next.size())-1;k>=0;--k)edge<<next[k];
+            QPainterPath piece;piece.addPolygon(edge);piece.closeSubpath();
+            g.save();g.translate(spread*std::cos(mid),spread*std::sin(mid));
+            g.setClipPath(piece,Qt::IntersectClip);
+            disc(cy,radius,spin);
+            g.restore();
+            g.save();g.translate(spread*std::cos(mid),spread*std::sin(mid));
+            g.setPen(QPen(color(c.light,163),1.5));g.setBrush(Qt::NoBrush);g.drawPath(piece);g.restore();
+        }
+    }
+    void disc(double cy,double radius,double spin){
         circle(x,cy,radius,color(c.accent,205),3,color(c.foot,230));
         for(int i=1;i<18;++i){
             const double a=spin*180/(tau*.5)+i*1.2;
@@ -114,6 +178,14 @@ class Composition {
                  color(i/96.<phrasePhase?c.light:c.accent,i%4?145:238),i%4?2:3.2);
         }
         circle(x+std::cos(spin)*radius*.19,cy+std::sin(spin)*radius*.19,6,color(c.body),1,color(c.foot));
+    }
+    void groove(){
+        const double cy=top+.35*h;
+        const double radius=std::min(w*.36,h*.285)*(1+.029*bass);
+        const double spin=sec*(.36+motion*.68);
+        light(x,cy,radius*1.42,106);
+        if(s.fracturedOrbit)fragments(cy,radius,spin);
+        else disc(cy,radius,spin);
         if(row<0)return;
         double base=top+h*.784+(1-enter)*motion*50;
         timed(l,w,base,70);
@@ -163,7 +235,7 @@ class Composition {
         }
         if(row<0)return;
         const double rise=motion*std::sin(wordPhase*tau)*17;
-        label(active().display,x,y+rise,167*scale*(1+.14*hit),w*(.87+.06*hit),color(c.text));
+        label(active().display,x,y+rise,167*scale*(1+.14*hit),w*(.87+.06*hit),color(c.text),Qt::AlignHCenter,true,visibleCount(active(),now,s.speed));
         const int count=int(rows[row].pieces.size());
         double spacing=std::min(32.,w/(count+2));
         for(int k=0;k<count;++k){
@@ -195,10 +267,11 @@ class Composition {
         QStringList left,right;
         for(int k=0;k<n;++k)(k<cut?left:right).append(rr.pieces[k].code.display);
         const bool upper=word<cut;
+        const int lit=rr.pieces[word].offset+visibleCount(active(),now,s.speed);
         label(left.join(' '),l+24+delta,y-.171*h,(upper?102:85)*scale,
-              w-52-delta,color(upper?c.light:c.secondary),Qt::AlignLeft);
+              w-52-delta,color(upper?c.light:c.secondary),Qt::AlignLeft,true,upper?lit:-1);
         if(!right.isEmpty())label(right.join(' '),r-24-delta,y+.171*h,(upper?85:102)*scale,
-              w-52-delta,color(upper?c.muted:c.accent),Qt::AlignRight);
+              w-52-delta,color(upper?c.muted:c.accent),Qt::AlignRight,true,upper?-1:lit-rr.pieces[cut].offset);
         else label(QString("%1").arg(rr.number,2,10,QChar('0')),r-25-delta,y+.17*h,85*scale,
               w-52-delta,color(c.accent,165),Qt::AlignRight);
     }
@@ -231,7 +304,8 @@ class Composition {
             g.save();g.translate(l+w*u,cy);
             g.rotate((8+motion*8)*std::cos(phase+u*5.3));
             label(rr.pieces[k].code.display,0,0,(step?46:86)*scale,w*(step?.24:.415),
-                  color(step?c.secondary:c.light,step?152:255));
+                  color(step?c.secondary:c.light,step?152:255),Qt::AlignHCenter,true,
+                  step?-1:visibleCount(active(),now,s.speed));
             g.restore();
         }
         double a=top+h*.827;
@@ -307,7 +381,7 @@ public:
         while(last+1<rows.size()&&rows[last+1].number==rows[row].number)++last;
         for(int k=0;k<rows[row].pieces.size()&&rows[row].pieces[k].code.start<=now;++k)word=k;
         if(word<0){row=-1;return;}
-        wordPhase=unit((now-active().start)/qMax(1,active().end-active().start));
+        wordPhase=reveal(active(),now,s.speed);
         phrasePhase=unit((now-rows[first].start)/qMax(1,rows[last].end-rows[first].start));
         enter=ease((now-rows[row].start)/240.);
         beat=std::exp(-(now-active().start)/135.);

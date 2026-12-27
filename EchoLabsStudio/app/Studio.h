@@ -1,5 +1,6 @@
 #pragma once
 #include "speech/Recognize.h"
+#include "core/Releases.h"
 #include "export/Export.h"
 #include <QQuickPaintedItem>
 #include <QQuickWindow>
@@ -28,7 +29,9 @@ class Studio : public QObject {
     Q_PROPERTY(bool updatesEnabled READ updatesEnabled CONSTANT)
     Q_PROPERTY(bool checkingUpdates MEMBER checking NOTIFY updatesChanged)
     bool checking=false;
-    QUrl updateArchive;
+    cls::ReleaseInfo pendingUpdate;
+    QTimer updateTimer;
+    void startUpdateCheck(bool interactive);
     cls::Project p;
     QVariantMap view;
     QString projectFile,folder,lastOutput,needsProject;
@@ -101,6 +104,7 @@ public:
     bool updatesEnabled()const;
     Q_INVOKABLE void checkUpdates();
     Q_INVOKABLE void openUpdate();
+    Q_INVOKABLE void installUpdate(QString version);
     Q_INVOKABLE void clearCache();
     Q_INVOKABLE void cancel();
     Q_INVOKABLE void setOutputGain(int value);

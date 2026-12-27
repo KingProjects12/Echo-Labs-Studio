@@ -1,6 +1,8 @@
 #include "export/Export.h"
 #include "audio/Playback.h"
 #include "core/Releases.h"
+#include "core/Update.h"
+#include "zlib.h"
 #include "speech/Recognize.h"
 #include "speech/Worker.h"
 #include "render/Colors.h"
@@ -26,6 +28,16 @@ static QString fixture(QTemporaryDir &dir,int ms=1000){
     for(int i=0;i<ms*48;++i)out<<qint16(i%200<100?8888:-8888)<<qint16(i%200<100?4444:-4444);
     return path;
 }
+// A small, stored ZIP fixture with standard CRCs and no network dependency.
+static void zipFixture(const QString &path,const QVector<QPair<QByteArray,QByteArray>> &files){
+    QByteArray bytes,central;QDataStream data(&bytes,QIODevice::WriteOnly),cd(&central,QIODevice::WriteOnly);
+    data.setByteOrder(QDataStream::LittleEndian);cd.setByteOrder(QDataStream::LittleEndian);
+    for(const auto &[name,value]:files){quint32 offset=bytes.size(),crc=crc32(0,reinterpret_cast<const Bytef*>(value.constData()),value.size()),size=value.size();
+        data<<quint32(0x04034b50)<<quint16(20)<<quint16(0)<<quint16(0)<<quint16(0)<<quint16(0)<<crc<<size<<size<<quint16(name.size())<<quint16(0);data.writeRawData(name.constData(),name.size());data.writeRawData(value.constData(),value.size());
+        cd<<quint32(0x02014b50)<<quint16(0x0314)<<quint16(20)<<quint16(0)<<quint16(0)<<quint16(0)<<quint16(0)<<crc<<size<<size<<quint16(name.size())<<quint16(0)<<quint16(0)<<quint16(0)<<quint16(0)<<quint32(0100644<<16)<<offset;cd.writeRawData(name.constData(),name.size());
+    }
+    quint32 offset=bytes.size();data.writeRawData(central.constData(),central.size());data<<quint32(0x06054b50)<<quint16(0)<<quint16(0)<<quint16(files.size())<<quint16(files.size())<<quint32(central.size())<<offset<<quint16(0);saveAtomic(path,bytes);
+}
 int main(int argc,char **argv){
     QGuiApplication app(argc,argv);loadFonts();
     QTemporaryDir tmp;
@@ -43,6 +55,15 @@ int main(int argc,char **argv){
             Speech result{{estimated("Test words",120,290,"whisper")},"en",100,false};
             auto decoded=parseWorkerResult(workerResult(result),1000);CHECK(serializeLines(decoded.rows)==serializeLines(result.rows)&&decoded.start==100&&decoded.language=="en");
             CHECK(rejects([&]{parseWorkerResult(workerResult(result),200);}));
+        }else if(name=="recognition-echo"){
+            auto a=estimated("Now we are ready",32752,33531,"whisper"),b=estimated("to go home",33531,34322,"whisper");
+            auto c=estimated("Now we are ready",34322,34538,"whisper"),d=estimated("to go home",34538,34672,"whisper");
+            c.review=d.review=true;for(auto *row:{&c,&d})for(auto &w:row->words)w.probability=.63;
+            CHECK(dropCompressedEchoes({a,b,c,d}).size()==2);
+            auto sung=estimated("Now we are ready",34400,35400,"whisper");sung.review=true;
+            for(auto &w:sung.words)w.probability=.6;
+            CHECK(dropCompressedEchoes({a,b,sung}).size()==3);
+            CHECK(dropCompressedEchoes({a,b}).size()==2);
         }else if(name=="turbo-model"){
             auto path=tmp.filePath("ggml-large-v3-turbo-q5_0.bin");
             QFile model(path);CHECK(model.open(QIODevice::WriteOnly));CHECK(model.resize(574041195));model.close();
@@ -66,6 +87,20 @@ int main(int argc,char **argv){
             CHECK(refreshed[1].text=="one"&&refreshed[3].text=="ten");
             CHECK(serializeLines({refreshed[2]})==serializeLines({manual}));
             Clip clip;clip.set(2510,20000,3000,false);CHECK(clip.length==490);
+        }else if(name=="update-archive"){
+            const QByteArray prefix="Echo Labs Studio 0.10.0/";QVector<QPair<QByteArray,QByteArray>> files;
+            for(const auto *path:{"Echo Labs Studio.exe","EchoSpeech.exe","Qt6Core.dll","models/ggml-large-v3-turbo-q5_0.bin","models/ggml-silero-v5.1.2.bin","tools/ffmpeg.exe","tools/ffprobe.exe"})files.append({prefix+path,"test fixture"});files.append({prefix+"build-version.txt","0.10.0\n"});
+            auto good=tmp.filePath("good.zip");zipFixture(good,files);CHECK(QDir().mkpath(tmp.filePath("ok")));
+            auto result=extractUpdate(good,tmp.filePath("ok"),"0.10.0");CHECK(QFileInfo(result).isFile());
+            auto bad=tmp.filePath("bad.zip");auto malformed=files;malformed.append({prefix+"../escape.txt","unsafe"});zipFixture(bad,malformed);CHECK(QDir().mkpath(tmp.filePath("bad")));CHECK(rejects([&]{extractUpdate(bad,tmp.filePath("bad"),"0.10.0");}));CHECK(!QFileInfo::exists(tmp.filePath("escape.txt")));
+            auto duplicate=files;duplicate.append({prefix+"QT6CORE.DLL","duplicate"});zipFixture(bad,duplicate);CHECK(QDir().mkpath(tmp.filePath("duplicate")));CHECK(rejects([&]{extractUpdate(bad,tmp.filePath("duplicate"),"0.10.0");}));
+            CHECK(rejects([&]{extractUpdate(good,tmp.filePath("ok"),"0.10.0");}));
+            files.last().second="0.9.4";zipFixture(bad,files);CHECK(QDir().mkpath(tmp.filePath("wrong")));CHECK(rejects([&]{extractUpdate(bad,tmp.filePath("wrong"),"0.10.0");}));
+        }else if(name=="update-path"){
+            const QString v="0.10.0",prefix="Echo Labs Studio "+v+"/";
+            CHECK(safeUpdateEntry(prefix+"Echo Labs Studio.exe",v)=="Echo Labs Studio.exe");
+            CHECK(safeUpdateEntry(prefix+"models/model.bin",v)=="models/model.bin");
+            for(const QString &bad:QStringList{"/etc/passwd","../x","C:/x","Echo Labs Studio 0.9.4/x",prefix+"../x",prefix+"foo\\bar",prefix+"CON.txt",prefix+"x:stream",prefix+"folder./x",prefix+"folder /x",prefix+"/x"})CHECK(rejects([&]{safeUpdateEntry(bad,v);}));
         }else if(name=="release"){
             using R=ReleaseInfo;
             // A parser fixture only. Neither the test nor the parser creates a network object.

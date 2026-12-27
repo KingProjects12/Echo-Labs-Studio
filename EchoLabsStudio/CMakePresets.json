@@ -1,10 +1,48 @@
 {
-    "version": 5,
-    "configurePresets": [
-        {"name": "release", "displayName": "Qt 6.8.3 / Windows x64 Release", "generator": "Ninja",
-         "binaryDir": "${sourceDir}/out/release",
-         "cacheVariables": {"CMAKE_BUILD_TYPE":"Release", "CMAKE_PREFIX_PATH":"$env{QT_ROOT}", "BUILD_TESTING":"ON"}}
-    ],
-    "buildPresets": [{"name": "release", "configurePreset": "release"}],
-    "testPresets": [{"name":"release","configurePreset":"release","output":{"outputOnFailure":true}}]
+  "version": 5,
+  "configurePresets": [
+    {
+      "name": "release",
+      "displayName": "Qt 6.8.3 / Windows x64 Release",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/out/release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_PREFIX_PATH": "$env{QT_ROOT}",
+        "BUILD_TESTING": "ON"
+      }
+    },
+    {
+      "name": "vulkan",
+      "displayName": "Qt 6.8.3 / Windows x64 Vulkan speech worker",
+      "inherits": "release",
+      "binaryDir": "${sourceDir}/out/vulkan",
+      "cacheVariables": {
+        "CLS_VULKAN_WORKER": "ON",
+        "BUILD_TESTING": "OFF"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "release",
+      "configurePreset": "release"
+    },
+    {
+      "name": "vulkan",
+      "configurePreset": "vulkan",
+      "targets": [
+        "EchoSpeech"
+      ]
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "release",
+      "configurePreset": "release",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ]
 }

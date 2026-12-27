@@ -1,4 +1,9 @@
 #include "app/Studio.h"
+#include "core/Update.h"
+#include <QTemporaryDir>
+#include <QUuid>
+#include <QCoreApplication>
+#include <QThread>
 #include "core/Releases.h"
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
@@ -23,6 +28,10 @@ Studio::Studio(QObject *parent):QObject(parent) {
     previewVolume=qBound(0,QSettings().value("previewVolume",100).toInt(),100);
     timer.setInterval(12);timer.setTimerType(Qt::PreciseTimer);
     connect(&timer,&QTimer::timeout,this,&Studio::pulse);announce();
+    if(updatesEnabled()&&!QCoreApplication::arguments().contains("--qa")){
+        updateTimer.setInterval(6*60*60*1000);connect(&updateTimer,&QTimer::timeout,this,[this]{startUpdateCheck(false);});updateTimer.start();
+        QTimer::singleShot(2500,this,[this]{startUpdateCheck(false);});
+    }
 }
 Studio::~Studio(){
     stopAudio();job.cancel();if(worker.joinable())worker.join();
@@ -372,11 +381,12 @@ void Studio::install(QString url){
     });
 }
 bool Studio::updatesEnabled()const {return ReleaseSource::compiled().enabled();}
-void Studio::checkUpdates(){
+void Studio::checkUpdates(){startUpdateCheck(true);}
+void Studio::startUpdateCheck(bool interactive){
     const auto source=ReleaseSource::compiled();
     if(!source.enabled()||checking||inTask)return;
-    updateArchive.clear();checking=true;Q_EMIT updatesChanged();
-    // No manager, timer or network request exists before a user's click.
+    pendingUpdate={};checking=true;Q_EMIT updatesChanged();
+    // Query metadata only. Download/install always requires explicit user action.
     auto network=new QNetworkAccessManager(this);
     QNetworkRequest request(source.latest());
     request.setTransferTimeout(12000);
@@ -390,22 +400,48 @@ void Studio::checkUpdates(){
     connect(reply,&QNetworkReply::readyRead,this,[reply]{
         if(reply->bytesAvailable()>releaseBodyLimit)reply->abort();
     });
-    connect(reply,&QNetworkReply::finished,this,[this,source,reply,network]{
+    connect(reply,&QNetworkReply::finished,this,[this,source,reply,network,interactive]{
         checking=false;Q_EMIT updatesChanged();network->deleteLater();
         if(reply->error()!=QNetworkReply::NoError||reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()!=200){
-            problem("Could not retrieve the release. Check your connection and try again.");return;
+            if(interactive)problem("Could not check GitHub Releases. Check your connection and try again.");return;
         }
         const auto result=parseRelease(source,QCoreApplication::applicationVersion(),reply->readAll());
         if(result.status==ReleaseInfo::Available){
-            updateArchive=result.archive;Q_EMIT updateAvailable(result.version);
+            pendingUpdate=result;Q_EMIT updateAvailable(result.version);
         }else if(result.status==ReleaseInfo::Current){
-            Q_EMIT message("You have the latest version.",false);
-        }else problem("This release has no compatible Windows x64 archive. Check again later.");
+            if(interactive)Q_EMIT message("You have the latest version.",false);
+        }else if(interactive)problem("This release has no compatible Windows x64 archive. Check again later.");
     });
 }
 void Studio::openUpdate(){
-    if(!updatesEnabled()||updateArchive.isEmpty())return;
-    if(!QDesktopServices::openUrl(updateArchive))problem("Could not open the link in your browser.");
+    if(!updatesEnabled()||pendingUpdate.archive.isEmpty())return;
+    if(!QDesktopServices::openUrl(pendingUpdate.archive))problem("Could not open the link in your browser.");
+}
+void Studio::installUpdate(QString version){
+    if(inTask||checking||!updatesEnabled())return;
+    if(pendingUpdate.status!=ReleaseInfo::Available||version!=pendingUpdate.version){problem("Please check for updates again.");return;}
+    if(p.audio&&(projectFile.isEmpty()||changedSinceSave)){problem("Save your project before installing an update.");return;}
+    const auto release=pendingUpdate;const auto project=projectFile;
+    launch("Downloading the update",[this,release,project](const Job &j)->Done{
+        const auto parent=QFileInfo(QCoreApplication::applicationDirPath()).absolutePath();
+        QTemporaryDir temp(QDir(parent).filePath(".echo-install-XXXXXX"));
+        if(!temp.isValid())throw Error("Cannot create the update next to Studio. Extract Studio to a writable folder and try again.");
+        const auto payload=temp.filePath("payload");if(!QDir().mkpath(payload))throw Error("Cannot create update staging directory.");
+        const auto zip=downloadUpdate(release,temp.path(),j);extractUpdate(zip,payload,release.version,j);j.check();
+        const auto folder=QDir(parent).filePath("Echo Labs Studio "+release.version);
+        if(QFileInfo::exists(folder)||!QDir().rename(payload,folder))throw Error("The update directory already exists or could not be created. Your installation has not changed.");
+        const auto program=QDir(folder).filePath("Echo Labs Studio.exe");
+        const auto marker=QDir(folder).filePath(".echo-update-ready-"+QUuid::createUuid().toString(QUuid::WithoutBraces));
+        QStringList args{"--update-ready",marker};if(!project.isEmpty())args<<"--project"<<project;
+        return [this,program,folder,marker,args]{
+            if(!QProcess::startDetached(program,args,folder)){problem("The new version could not start. The previous installation is intact.");return;}
+            auto guardTimer=new QTimer(this);guardTimer->setInterval(200);auto attempts=std::make_shared<int>(0);
+            connect(guardTimer,&QTimer::timeout,this,[this,guardTimer,marker,attempts]{
+                if(QFileInfo(marker).isFile()){QFile::remove(marker);guardTimer->stop();guardTimer->deleteLater();QCoreApplication::quit();}
+                else if(++*attempts>=100){guardTimer->stop();guardTimer->deleteLater();problem("The new version could not start. The previous installation is intact.");}
+            });guardTimer->start();
+        };
+    });
 }
 void Studio::clearCache(){
     if(inTask)return;

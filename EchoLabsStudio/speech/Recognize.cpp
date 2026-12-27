@@ -340,6 +340,30 @@ static std::optional<Speech> tryVulkanWorker(const Project &p,const QString &mod
     return result;
 }
 #endif
+Lines dropCompressedEchoes(const Lines &rows){
+    Lines kept;
+    for(int i=0;i<rows.size();){
+        int skip=0;
+        // Whisper occasionally repeats its last phrase in a few hundred ms.
+        // Never deduplicate real repetitions at normal singing/speaking pace.
+        for(int n=qMin(4,qMin(i,int(rows.size())-i));n>=1&&!skip;--n){
+            if(kept.size()<n)continue;const int old=int(kept.size())-n;
+            const int duration=rows[i+n-1].end-rows[i].begin;
+            const int original=kept.last().end-kept[old].begin;
+            const int gap=rows[i].begin-kept.last().end;
+            if(gap<0||gap>250||duration>500||duration*3>original)continue;
+            bool equal=true,review=true;double confidence=0;int words=0;
+            for(int j=0;j<n;++j){const auto &a=kept[old+j];const auto &b=rows[i+j];
+                equal&=a.text.simplified().compare(b.text.simplified(),Qt::CaseInsensitive)==0;
+                review&=b.review&&!b.locked&&b.source=="whisper";
+                for(const auto &w:b.words){confidence+=w.probability;++words;}
+            }
+            if(equal&&review&&words>=3&&confidence/words<.76)skip=n;
+        }
+        if(skip){i+=skip;continue;}kept.append(rows[i++]);
+    }
+    return kept;
+}
 Speech recognize(const Project &p,const Job &job,bool fresh){
     if(!p.audio)throw Error("Select a track.");
     static std::once_flag once;
@@ -478,6 +502,7 @@ Speech recognize(const Project &p,const Job &job,bool fresh){
     }
     ctx.reset();
     job.report("Checking word timing",96);
+    result.rows=dropCompressedEchoes(result.rows);
     if(result.rows.isEmpty())return {};
     validate(result.rows,p.duration());
     result.start=origin;

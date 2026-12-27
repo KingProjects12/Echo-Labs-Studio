@@ -6,5 +6,6 @@ QString modelPath(QString language={});
 QString modelName(QString language={});
 QString installModel(const QString &file,const Job &job);
 void clearCache();
+Lines dropCompressedEchoes(const Lines &rows);
 Speech recognize(const Project &project,const Job &job,bool fresh=false);
 }

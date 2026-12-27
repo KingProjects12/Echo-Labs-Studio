@@ -204,6 +204,13 @@ class NativeBuildTests(unittest.TestCase):
         command = toolchain.configure_args(self.src, self.base / "GPU folder", vulkan=True)
         self.assertIn(f"-DVulkan_GLSLC_EXECUTABLE={(vulkan / 'bin/glslc.exe').as_posix()}", command)
         self.assertIn(f"-DCMAKE_CXX_COMPILER={(mingw / 'g++.exe').as_posix()}", command)
+        self.assertIn(f"-DQt6_DIR={(qt / 'lib/cmake/Qt6').as_posix()}", command)
+        old_cache = self.base / "old cache"
+        old_cache.mkdir()
+        (old_cache / "CMakeCache.txt").write_text(
+            f"Qt6_DIR:PATH={(self.base / 'different Qt').as_posix()}\n")
+        with self.assertRaises(self.native.BuildError):
+            self.native.check_cache(old_cache, self.src, toolchain)
         self.assertIn("-DCLS_VULKAN_WORKER=ON", command)
         self.assertIn("-DBUILD_TESTING=OFF", command)
         cpu = toolchain.configure_args(self.src, self.base / "CPU folder", vulkan=False)

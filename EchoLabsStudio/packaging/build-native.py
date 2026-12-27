@@ -347,6 +347,7 @@ class Toolchain:
             self.cmake, "-S", source, "-B", binary, "-G", "Ninja",
             "-DCMAKE_BUILD_TYPE=Release",
             f"-DCMAKE_PREFIX_PATH={self.qt.as_posix()}",
+            f"-DQt6_DIR={(self.qt / 'lib/cmake/Qt6').as_posix()}",
             f"-DCMAKE_MAKE_PROGRAM={self.ninja.as_posix()}",
             f"-DCMAKE_C_COMPILER={(self.mingw / 'gcc.exe').as_posix()}",
             f"-DCMAKE_CXX_COMPILER={(self.mingw / 'g++.exe').as_posix()}",
@@ -435,7 +436,13 @@ class BuildLog:
         line = str(message) + "\n"
         self.log.write(line)
         self.log.flush()
-        self.console.write(line)
+        try:
+            self.console.write(line)
+        except UnicodeEncodeError:
+            # Keep complete UTF-8 logs even if a redirected legacy Windows
+            # console cannot represent a character from the compiler.
+            encoding = getattr(self.console, "encoding", None) or "ascii"
+            self.console.write(line.encode(encoding, "backslashreplace").decode(encoding))
         self.console.flush()
 
     def run(self, args, label, env=None, capture=True):
@@ -516,7 +523,13 @@ def check_cache(binary, source, toolchain):
         "CMAKE_C_COMPILER": toolchain.mingw / "gcc.exe",
         "CMAKE_CXX_COMPILER": toolchain.mingw / "g++.exe",
         "CMAKE_MAKE_PROGRAM": toolchain.ninja,
+        "Qt6_DIR": toolchain.qt / "lib/cmake/Qt6",
     }
+    for key in entries:
+        if key.startswith("Qt6") and key.endswith("_DIR") and key != "Qt6_DIR":
+            # Qt component packages are cached independently of Qt6_DIR.
+            name = key[:-4]
+            expected[key] = toolchain.qt / "lib" / "cmake" / name
     for key, path in expected.items():
         existing = entries.get(key)
         if existing and Path(existing).resolve() != Path(path).resolve():

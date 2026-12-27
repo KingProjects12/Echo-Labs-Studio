@@ -1,4 +1,4 @@
-Echo Labs Studio 0.9.4  |  Third-party software
+Echo Labs Studio 0.9.5  |  Third-party software
 
 These notices apply to the named components. They do not grant a license
 to Echo Labs Studio itself. This build is supplied for private testing.

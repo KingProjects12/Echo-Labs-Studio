@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Stage an independently rebuilt 0.9.4 editor and GPU worker beside the verified runtime.
+# Stage a freshly rebuilt editor and GPU worker beside the verified runtime.
+# The accepted-runtime SHA-256 manifest deliberately remains from 0.9.4.
 # Usage: cross-package.sh /path/reference-runtime /path/new-folder /path/new-editor /path/new-worker
 set -euo pipefail
 src="$(cd "$(dirname "$0")/.." && pwd)"

@@ -1,4 +1,4 @@
-Echo Labs Studio 0.9.4  |  Private Windows x64 test build
+Echo Labs Studio 0.9.5  |  Private Windows x64 test build
 
 1. Extract the whole Windows ZIP to a writable local folder. Keep the
    folders next to Echo Labs Studio.exe. No earlier installation, setup

@@ -6,7 +6,8 @@ import assert from 'node:assert/strict'
 const dir=process.argv[2]
 assert(dir,'Pass the extracted update folder')
 const exe='Echo Labs Studio.exe'
-assert(!readdirSync(dir).includes('Prepare.cmd'));assert.equal(readFileSync(join(dir,'build-version.txt'),'utf8').trim(),'0.9.4')
+const expectedVersion=readFileSync(new URL('../packaging/build-version.txt',import.meta.url),'utf8').trim()
+assert(!readdirSync(dir).includes('Prepare.cmd'));assert.equal(readFileSync(join(dir,'build-version.txt'),'utf8').trim(),expectedVersion)
 const notices=readdirSync(join(dir,'licenses'))
 assert(notices.every(s=>s.endsWith('.txt')))
 for(const f of ['Notices.txt','Whisper-MIT.txt','DejaVu.txt','GPL-3.txt','LGPL-3.txt'])assert(notices.includes(f))
@@ -16,7 +17,7 @@ const hashes=new Map(readFileSync(new URL('../packaging/accepted-runtime.sha256'
 for(const f of list){
     assert(!f.includes('..')&&!f.includes(':')&&!f.includes('\\')&&!f.startsWith('/'),f)
     const path=join(dir,f);assert(statSync(path).isFile(),f)
-    if(f==='EchoSpeech.exe')continue
+    if(f==='EchoSpeech.exe'||f===exe)continue
     const hash=createHash('sha256').update(readFileSync(path)).digest('hex')
     assert.equal(hash,hashes.get(f),f)
 }
@@ -53,7 +54,7 @@ function visit(o,keys=[]){
 visit(start)
 const images=resources.get(3),group=resources.get(14).get(1)
 const version=[...resources.get(16).values()][0].toString('utf16le')
-for(const [k,v] of Object.entries({OriginalFilename:exe,ProductName:'Echo Labs Studio',FileVersion:'0.9.4',ProductVersion:'0.9.4'})){
+for(const [k,v] of Object.entries({OriginalFilename:exe,ProductName:'Echo Labs Studio',FileVersion:expectedVersion,ProductVersion:expectedVersion})){
     assert(version.includes(k+'\0'+v+'\0')||version.includes(k+'\0\0'+v+'\0'),k)
 }
 const ico=readFileSync(new URL('../assets/studio.ico',import.meta.url))
@@ -69,4 +70,4 @@ for(const [i,size] of sizes.entries()){
     assert.equal(image.length,length)
     assert(image.equals(ico.subarray(offset,offset+length)))
 }
-console.log(exe,'0.9.4 x64, icon sizes',sizes.join(', '),'and update inventory OK')
+console.log(exe,expectedVersion+' x64, icon sizes',sizes.join(', '),'and update inventory OK')

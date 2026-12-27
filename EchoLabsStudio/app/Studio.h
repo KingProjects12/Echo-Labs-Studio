@@ -28,9 +28,15 @@ class Studio : public QObject {
     Q_PROPERTY(QString result READ result NOTIFY outputChanged)
     Q_PROPERTY(bool updatesEnabled READ updatesEnabled CONSTANT)
     Q_PROPERTY(bool checkingUpdates MEMBER checking NOTIFY updatesChanged)
-    bool checking=false;
+    Q_PROPERTY(bool automaticUpdates READ automaticUpdates WRITE setAutomaticUpdates NOTIFY updatesChanged)
+    Q_PROPERTY(QString updateSource READ updateSource CONSTANT)
+    Q_PROPERTY(QString lastUpdateStatus READ lastUpdateStatus NOTIFY updatesChanged)
+    Q_PROPERTY(QString updateAvailableVersion READ updateAvailableVersion NOTIFY updatesChanged)
+    bool checking=false,autoChecks=true;
+    QString updateState="Not checked yet";
     cls::ReleaseInfo pendingUpdate;
-    QTimer updateTimer;
+    QTimer updateTimer,firstUpdateTimer;
+    void scheduleAutomaticChecks();
     void startUpdateCheck(bool interactive);
     cls::Project p;
     QVariantMap view;
@@ -79,6 +85,8 @@ public:
     Q_INVOKABLE QString local(QString url)const;
     Q_INVOKABLE QQuickItem *pickerSurface()const;
     Q_INVOKABLE QUrl fileUrl(QString path)const{return QUrl::fromLocalFile(path);}
+    Q_INVOKABLE QUrl pickerFolder(QString kind)const;
+    Q_INVOKABLE void rememberPickerFolder(QString kind,QString file);
     Q_INVOKABLE void openLocal(QString url,QString replacement=QString());
     Q_INVOKABLE void relink(QString url);
     Q_INVOKABLE bool save(QString url=QString());
@@ -102,6 +110,11 @@ public:
     Q_INVOKABLE void transcribe();
     Q_INVOKABLE void install(QString url);
     bool updatesEnabled()const;
+    bool automaticUpdates()const{return autoChecks;}
+    Q_INVOKABLE void setAutomaticUpdates(bool enable);
+    QString updateSource()const;
+    QString lastUpdateStatus()const{return updateState;}
+    QString updateAvailableVersion()const{return pendingUpdate.status==cls::ReleaseInfo::Available?pendingUpdate.version:QString{};}
     Q_INVOKABLE void checkUpdates();
     Q_INVOKABLE void openUpdate();
     Q_INVOKABLE void installUpdate(QString version);

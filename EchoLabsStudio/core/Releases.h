@@ -11,7 +11,7 @@ struct ReleaseSource {
     static ReleaseSource compiled();
 };
 struct ReleaseInfo {
-    enum Status { Disabled, Invalid, Current, Available };
+    enum Status { Disabled, Invalid, Current, Available, NoRelease, NetworkError };
     Status status=Invalid;
     QString version;
     QUrl archive;
@@ -19,5 +19,5 @@ struct ReleaseInfo {
     qint64 size=0;
 };
 inline constexpr int releaseBodyLimit=2*1024*1024;
-ReleaseInfo parseRelease(const ReleaseSource &source,const QString &installed,const QByteArray &response);
+ReleaseInfo parseRelease(const ReleaseSource &source,const QString &installed,const QByteArray &response,int httpStatus=200);
 }

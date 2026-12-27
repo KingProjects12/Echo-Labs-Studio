@@ -154,6 +154,11 @@ int main(int argc,char **argv){
                 auto bad=release;bad["assets"]=QJsonArray{pkg};CHECK(parse(bad).status==R::Invalid);
             }
             CHECK(parseRelease(source,"0.9.2","not a release").status==R::Invalid);
+            CHECK(parseRelease(source,"0.9.5",R"({"message":"Not Found"})",404).status==R::NoRelease);
+            for(int status:{0,401,403,429,500,502})
+                CHECK(parseRelease(source,"0.9.5",{},status).status==R::NetworkError);
+            CHECK(parseRelease(source,"0.9.5",json(release),503).status==R::NetworkError);
+            CHECK(parseRelease(source,"0.9.5",R"({"message":"Not Found"})",200).status==R::Invalid);
             CHECK(parseRelease(source,"0.9.2",QByteArray(releaseBodyLimit+1,' ')).status==R::Invalid);
         }else if(name=="appearance"){
             auto a=std::make_shared<Audio>();a->ms=36700;a->title="Tester";a->hash=QString(64,'a');
@@ -225,6 +230,11 @@ int main(int argc,char **argv){
             auto a=std::make_shared<Audio>();a->ms=25000;a->hash=QString(64,'9');a->path=tmp.filePath("песня.mp3");a->title="Сигнал";
             auto p=fromAudio(a);p.style.glow=78;p.lines={estimated("Ночной город",1250,2750,"manual",true)};
             CHECK(!p.clip.automatic&&p.clip.start==0&&p.clip.length==a->ms&&p.outputGainDb==0);
+            const auto base=tmp.filePath("Videos"),normal=QDir(base).filePath("Echo Labs Studio");
+            CHECK(exportFolderPreference(base,{})==normal);
+            CHECK(exportFolderPreference(base,base+"/Code Lyrics Studio")==normal);
+            CHECK(exportFolderPreference(base,tmp.filePath("C#/LiteManager"))==normal);
+            CHECK(exportFolderPreference(base,tmp.filePath("Custom Directory"))==tmp.filePath("Custom Directory"));
             p.outputGainDb=-3;
             auto path=tmp.filePath("test.clsproj");saveProject(p,path);
             auto d=readProject(path);CHECK(d.json["source"].toString()=="песня.mp3");
@@ -276,6 +286,7 @@ int main(int argc,char **argv){
                 auto p=fromAudio(a);p.clip.set(100,500,850,false);p.lines={estimated("Test code",120,590,"manual")};
                 auto m=exportClip(p,tmp.path());CHECK(m.frames==30&&QFileInfo(m.path).size()>0&&std::abs(m.levelDelta)<2.5);
                 auto path=uniquePath(tmp.path(),p.title,"mp4");CHECK(path.endsWith("(2).mp4"));
+                CHECK(QFileInfo(uniquePath(tmp.path(),"","mp4")).fileName()=="Echo Labs Studio.mp4");
                 Job j;j.progress=[&](QString,int n){if(n>=12)j.cancel();};
                 bool stopped=false;try{exportClip(p,tmp.path(),j);}catch(const Cancelled &){stopped=true;}
                 CHECK(stopped&&QFileInfo::exists(m.path)&&!QFileInfo::exists(path));

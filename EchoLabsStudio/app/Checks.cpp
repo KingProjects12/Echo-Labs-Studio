@@ -307,6 +307,59 @@ struct Checks : QObject {
         clicked();
         if(has("--cancel"))QTimer::singleShot(900,this,[this]{click("cancelButton");});
     }
+    void updateIslandCheck(){
+        if(window->property("updateIslandActive").toBool() || !s->updateSource().endsWith("KingProjects12/Echo-Labs-Studio/releases")){finish(71);return;}
+        const bool previous=s->automaticUpdates();s->setAutomaticUpdates(!previous);
+        if(s->automaticUpdates()==previous){finish(76);return;}
+        s->setAutomaticUpdates(previous);
+        // Offline notification fixture: no actual pending verified package, so
+        // the UI must never attempt an install for this synthetic version.
+        Q_EMIT s->updateAvailable("0.10.0");
+        QTimer::singleShot(300,this,[this]{
+            if(!window->property("updateIslandActive").toBool() ||
+               window->property("updateIslandVersion").toString()!="0.10.0"){
+                write("No update island after available signal");finish(72);return;
+            }
+            auto sheet=control("updateSheet");
+            if(!sheet||sheet->property("visible").toBool()){finish(73);return;}
+            image("update-island");
+            if(!click("updateIslandOpen"))return;
+            if(s->busy()||sheet->property("visible").toBool()){finish(74);return;}
+            if(!click("updateIslandDismiss"))return;
+            QTimer::singleShot(300,this,[this]{
+                if(window->property("updateIslandActive").toBool()){finish(75);return;}
+                write("island appears, stale offer cannot install, and dismissal restores title");finish(0);
+            });
+        });
+    }
+    void filePickerCheck(){
+        const auto media=dir.filePath("Downloaded audio");QDir().mkpath(media);
+        QFile example(QDir(media).filePath("example.MP3"));example.open(QIODevice::WriteOnly);example.close();
+        s->rememberPickerFolder("track",example.fileName());
+        if(s->pickerFolder("track").toLocalFile()!=media){finish(77);return;}
+        if(!click("newTrackButton"))return;
+        QTimer::singleShot(550,this,[this,media]{
+            auto picker=control("trackPicker");
+            if(!picker||!picker->property("visible").toBool()||
+               picker->property("currentFolder").toUrl().toLocalFile()!=media){finish(78);return;}
+            const auto filters=picker->property("nameFilters").toStringList().join(' ');
+            if(!filters.contains("*.MP3")||!filters.contains("*.WAV")||!filters.contains("*.mp3")||!filters.contains("*.wav")){finish(79);return;}
+            if(!s->pickerSurface()){finish(80);return;}
+            auto trackSurface=s->pickerSurface();
+            if(trackSurface&&trackSurface->window())trackSurface->window()->grabWindow().save(dir.filePath("track-picker.png"));
+            QMetaObject::invokeMethod(picker,"reject");
+            auto model=control("modelPicker");
+            if(!model){finish(81);return;}
+            QMetaObject::invokeMethod(model,"open");
+            QTimer::singleShot(550,this,[this,model]{
+                if(!model->property("visible").toBool()||!s->pickerSurface()){finish(82);return;}
+                auto modelSurface=s->pickerSurface();
+                if(modelSurface&&modelSurface->window())modelSurface->window()->grabWindow().save(dir.filePath("model-picker.png"));
+                QMetaObject::invokeMethod(model,"reject");
+                write("audio folder retained, all MP3/WAV case filters and dark model picker open");finish(0);
+            });
+        });
+    }
     void startCheck(){
         const auto caption=captionStatus(window);
         write("caption "+caption);
@@ -318,6 +371,8 @@ struct Checks : QObject {
             if(s->property("checkingUpdates").toBool()||s->findChild<QNetworkAccessManager*>()){finish(58);return;}
             write("release check inactive, no network manager");
         }
+        if(has("--update-island-check")){updateIslandCheck();return;}
+        if(has("--file-picker-check")){filePickerCheck();return;}
         if(has("--window-check")){
             window->showMaximized();
             QTimer::singleShot(650,this,[this]{

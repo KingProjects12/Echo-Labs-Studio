@@ -56,11 +56,19 @@ void note(const QString &line) {
     if(file.open(QIODevice::WriteOnly|(file.size()>512*1024?QIODevice::Truncate:QIODevice::Append)))
         file.write((QDateTime::currentDateTime().toString(Qt::ISODate)+"  "+line+"\n").toUtf8());
 }
+QString exportFolderPreference(const QString &movies,const QString &saved) {
+    const auto normal=QDir(movies).filePath("Echo Labs Studio");
+    if(saved.trimmed().isEmpty())return normal;
+    const auto cleaned=QDir::cleanPath(QDir::fromNativeSeparators(saved));
+    const auto leaf=QFileInfo(cleaned).fileName().toCaseFolded();
+    const QStringList legacy{"code lyrics studio","csharp light manager","c# light manager","litemanager"};
+    return legacy.contains(leaf)?normal:cleaned;
+}
 QString uniquePath(const QString &dir,const QString &title,const QString &ext) {
     auto name=title.simplified().left(110);
     for(auto &c:name) if(c.unicode()<32||QString("\\/:*?\"<>|").contains(c))c='_';
     while(name.endsWith('.')||name.endsWith(' '))name.chop(1);
-    if(name.isEmpty())name="CodeLyrics";
+    if(name.isEmpty())name="Echo Labs Studio";
     static const QRegularExpression reserved("^(con|prn|aux|nul|com[1-9]|lpt[1-9])($|[.])",QRegularExpression::CaseInsensitiveOption);
     if(reserved.match(name).hasMatch())name="_"+name;
     for(int n=1;n<100000;++n){

@@ -54,6 +54,8 @@ ApplicationWindow {
     property string resultInfo: ""
     property bool replaceLocked: false
     property bool afterSave: false
+    property bool updateIslandActive: false
+    property string updateIslandVersion: ""
     property bool controlsCollapsed: false
     property bool soundCollapsed: true
     readonly property int currentMs: d.start + studio.position
@@ -99,6 +101,16 @@ ApplicationWindow {
         if (target===":quit") {quitOk=true;close()}
         else if (target===":update") studio.installUpdate(updateSheet.releaseVersion)
         else if (target!=="") studio.openLocal(target)
+    }
+    function requestUpdate(version) {
+        if(!version || version!==studio.updateAvailableVersion || studio.busy || studio.checkingUpdates)return
+        root.updateIslandActive=false
+        offerUpdate.stop()
+        updateSheet.releaseVersion=version
+        // The user explicitly clicked the update notice. Dirty/new projects get
+        // a separate save confirmation rather than silently overwriting edits.
+        if(d.loaded&&(!d.projectFile||d.dirty))updateSheet.open()
+        else studio.installUpdate(version)
     }
     function saveFile(saveAs,next) {
         if(!d.loaded)return
@@ -172,8 +184,13 @@ ApplicationWindow {
             Qt.callLater(lyrics.followPlayhead)
         }
         function onUpdateAvailable(version){
-            updateSheet.releaseVersion=version
+            if(!version)return
+            root.updateIslandVersion=version
+            root.updateIslandActive=true
             offerUpdate.restart()
+        }
+        function onUpdatesChanged(){
+            if(!studio.updateAvailableVersion){root.updateIslandActive=false;offerUpdate.stop()}
         }
         function onFinished(details) {root.resultInfo=details;resultSheet.open()}
         function onNoVoice(message) {root.reason=message;voiceSheet.open()}
@@ -242,6 +259,7 @@ ApplicationWindow {
             case "folder":line([2,19,2,5,9,5,11,8,21,8,21,11]);line([2,19,5,11,23,11,20,19,2,19]);break
             case "save":line([4,3,16,3,21,8,21,21,4,21,4,3]);line([8,3,8,9,16,9,16,3]);line([8,20,8,14,17,14,17,20]);break
             case "music":line([9,17,9,6,20,3,20,15]);circle(5.5,17.5,3.2);circle(16.5,15.5,3.2);break
+            case "vinyl":circle(12,12,10);circle(12,12,7);circle(12,12,3.3);circle(12,12,.8);break
             case "film":line([3,5,15,5,15,19,3,19,3,5]);line([15,10,21,7,21,17,15,14]);break
             case "edit":line([4,16,16,4,20,8,8,20,3,21,4,16]);line([13,7,17,11]);break
             case "up":line([6,15,12,9,18,15]);break
@@ -528,17 +546,54 @@ ApplicationWindow {
                 Btn{objectName:"projectButton";glyph:"folder";text:root.compact?"":"Project";hint:"Open a project or track  ·  Ctrl+O";flatLook:true;onClicked:openDialog.open()}
                 Btn{glyph:"save";hint:"Save project  ·  Ctrl+S";enabled:root.d.loaded;onClicked:root.saveFile(false,false);flatLook:true}
                 Item{Layout.fillWidth:true;Layout.minimumWidth:0;Layout.preferredWidth:70}
-                Rectangle{
-                    visible:root.d.loaded;Layout.fillWidth:true;Layout.preferredWidth:330;Layout.maximumWidth:390;Layout.minimumWidth:0
-                    implicitHeight:40;radius:9
-                    color:metadataArea.containsMouse?"#242626":"#181a1b";clip:true
-                    RowLayout{
-                        anchors.fill:parent;anchors.leftMargin:11;anchors.rightMargin:11;spacing:10
-                        Glyph{icon:"music";ink:root.valueInk;implicitWidth:16;implicitHeight:16}
-                        Txt{text:root.d.title+(root.d.artist!==""?"  ·  "+root.d.artist:"");Layout.fillWidth:true;Layout.minimumWidth:0;horizontalAlignment:Text.AlignHCenter}
-                        Glyph{icon:"edit";ink:root.dim;implicitWidth:14;implicitHeight:14}
+                Item{
+                    visible:root.d.loaded||root.updateIslandActive||updateIsland.opacity>.01
+                    Layout.fillWidth:true;Layout.preferredWidth:330;Layout.maximumWidth:390;Layout.minimumWidth:0
+                    implicitHeight:44
+                    Rectangle{
+                        objectName:"projectTitle";anchors.fill:parent;anchors.topMargin:2;anchors.bottomMargin:2
+                        opacity:root.d.loaded&&!root.updateIslandActive?1:0;visible:opacity>.01;enabled:!root.updateIslandActive
+                        radius:9;color:metadataArea.containsMouse?"#242626":"#181a1b";clip:true
+                        Behavior on opacity{NumberAnimation{duration:180;easing.type:Easing.OutCubic}}
+                        RowLayout{
+                            anchors.fill:parent;anchors.leftMargin:11;anchors.rightMargin:11;spacing:10
+                            Glyph{icon:"music";ink:root.valueInk;implicitWidth:16;implicitHeight:16}
+                            Txt{text:root.d.title+(root.d.artist!==""?"  ·  "+root.d.artist:"");Layout.fillWidth:true;Layout.minimumWidth:0;horizontalAlignment:Text.AlignHCenter}
+                            Glyph{icon:"edit";ink:root.dim;implicitWidth:14;implicitHeight:14}
+                        }
+                        MouseArea{id:metadataArea;anchors.fill:parent;hoverEnabled:true;cursorShape:Qt.PointingHandCursor;onClicked:{nameField.text=root.d.title;artistField.text=root.d.artist;metadata.open()}}
                     }
-                    MouseArea{id:metadataArea;anchors.fill:parent;hoverEnabled:true;cursorShape:Qt.PointingHandCursor;onClicked:{nameField.text=root.d.title;artistField.text=root.d.artist;metadata.open()}}
+                    Rectangle{
+                        id:updateIsland;objectName:"updateIsland";anchors.centerIn:parent;width:Math.min(parent.width,286);height:parent.height
+                        opacity:root.updateIslandActive?1:0;visible:opacity>.01;enabled:root.updateIslandActive
+                        scale:root.updateIslandActive?1:.91;radius:22;clip:true
+                        color:"#101112";border.color:"#54493a"
+                        Behavior on opacity{NumberAnimation{duration:210;easing.type:Easing.OutCubic}}
+                        Behavior on scale{NumberAnimation{duration:240;easing.type:Easing.OutBack}}
+                        RowLayout{
+                            anchors.fill:parent;anchors.leftMargin:10;anchors.rightMargin:5;spacing:4
+                            Button{
+                                id:updateIslandOpen;objectName:"updateIslandOpen";Layout.fillWidth:true;Layout.minimumWidth:0;Layout.fillHeight:true
+                                padding:0;hoverEnabled:true;enabled:!studio.busy&&!studio.checkingUpdates
+                                Accessible.name:"Install Echo Labs Studio "+root.updateIslandVersion
+                                background:Rectangle{color:updateIslandOpen.hovered?"#1b1b19":"transparent";radius:18}
+                                contentItem:RowLayout{
+                                    spacing:9
+                                    Glyph{icon:"vinyl";ink:root.valueInk;Layout.preferredWidth:24;Layout.preferredHeight:24}
+                                    ColumnLayout{
+                                        spacing:0;Layout.fillWidth:true;Layout.minimumWidth:0
+                                        Txt{text:"New version available";color:root.fg;font.pixelSize:11;font.weight:Font.Medium;Layout.fillWidth:true}
+                                        Txt{text:"Echo Labs Studio "+root.updateIslandVersion;color:root.valueInk;font.pixelSize:12;Layout.fillWidth:true}
+                                    }
+                                }
+                                ToolTip.visible:hovered;ToolTip.text:"Download, verify and install this update";ToolTip.delay:350
+                                onClicked:root.requestUpdate(root.updateIslandVersion)
+                                HoverHandler{cursorShape:Qt.PointingHandCursor}
+                            }
+                            Btn{objectName:"updateIslandDismiss";glyph:"close";hint:"Dismiss update notice";flatLook:true;Layout.preferredWidth:30;implicitWidth:30;implicitHeight:30
+                                onClicked:{root.updateIslandActive=false;offerUpdate.stop()}}
+                        }
+                    }
                 }
                 Item{Layout.fillWidth:true;Layout.minimumWidth:0;Layout.preferredWidth:70}
                 Btn{objectName:"newTrackButton";glyph:"plus";text:"New track";onClicked:trackDialog.open()}
@@ -1072,7 +1127,12 @@ ApplicationWindow {
     component OpenPicker: FileDialog {
         id:picker
         options:FileDialog.DontUseNativeDialog
-        onVisibleChanged:if(visible)Qt.callLater(picker.decorate)
+        property string pickerKind:"project"
+        onVisibleChanged:if(visible){
+            const path=studio.pickerFolder(pickerKind)
+            if(String(path)!=="")currentFolder=path
+            Qt.callLater(picker.decorate)
+        }
         function decorate() {
             if(!visible)return
             const page=studio.pickerSurface()
@@ -1109,44 +1169,42 @@ ApplicationWindow {
     }
     OpenPicker{
         id:openDialog;objectName:"projectPicker";title:"Open a project or track"
-        nameFilters:["Projects and audio (*.studio *.clsproj *.mp3 *.wav)","Projects (*.studio *.clsproj)","Music (*.mp3 *.wav)"]
-        onAccepted:root.openLocal(selectedFile)
+        pickerKind:"project"
+        nameFilters:["Projects and audio (*.studio *.STUDIO *.clsproj *.CLSPROJ *.mp3 *.MP3 *.wav *.WAV)","Projects (*.studio *.STUDIO *.clsproj *.CLSPROJ)","Music (*.mp3 *.MP3 *.wav *.WAV)","All files (*)"]
+        onAccepted:{studio.rememberPickerFolder(pickerKind,selectedFile.toString());root.openLocal(selectedFile)}
     }
     OpenPicker{
-        id:trackDialog;objectName:"trackPicker";title:"Choose a track";nameFilters:["Audio (*.mp3 *.wav)"]
-        onAccepted:root.openLocal(selectedFile)
+        id:trackDialog;objectName:"trackPicker";title:"Choose a track";pickerKind:"track"
+        nameFilters:["Audio (*.mp3 *.MP3 *.wav *.WAV)","All files (*)"]
+        onAccepted:{studio.rememberPickerFolder(pickerKind,selectedFile.toString());root.openLocal(selectedFile)}
     }
-    FileDialog{
-        options:FileDialog.DontUseNativeDialog
-        id:subDialog;title:"Import subtitles";nameFilters:["Subtitles (*.srt *.lrc)"]
-        onAccepted:root.openLocal(selectedFile)
+    OpenPicker{
+        id:subDialog;title:"Import subtitles";pickerKind:"subtitles";nameFilters:["Subtitles (*.srt *.SRT *.lrc *.LRC)"]
+        onAccepted:{studio.rememberPickerFolder(pickerKind,selectedFile.toString());root.openLocal(selectedFile)}
     }
-    FileDialog{
-        options:FileDialog.DontUseNativeDialog
-        id:saveDialog;objectName:"savePicker";title:"Save project";fileMode:FileDialog.SaveFile
+    OpenPicker{
+        id:saveDialog;objectName:"savePicker";title:"Save project";pickerKind:"project";fileMode:FileDialog.SaveFile
         nameFilters:["Echo Labs Studio (*.studio)"];defaultSuffix:"studio"
         onAccepted:{if(studio.save(selectedFile.toString())&&root.afterSave)root.switchFile();root.afterSave=false}
         onRejected:{root.afterSave=false;if(root.pending===":update")root.pending=""}
     }
-    FileDialog{
-        options:FileDialog.DontUseNativeDialog
-        id:movieDialog;title:"Save a copy";fileMode:FileDialog.SaveFile
+    OpenPicker{
+        id:movieDialog;title:"Save a copy";pickerKind:"movie";fileMode:FileDialog.SaveFile
         nameFilters:["MP4 video (*.mp4)"];defaultSuffix:"mp4"
-        onAccepted:studio.copyOutput(selectedFile.toString())
+        onAccepted:{studio.rememberPickerFolder(pickerKind,selectedFile.toString());studio.copyOutput(selectedFile.toString())}
     }
-    FileDialog{
-        options:FileDialog.DontUseNativeDialog
-        id:modelDialog;title:"Choose a multilingual Whisper model";nameFilters:["Whisper model (*.bin)"]
-        onAccepted:studio.install(selectedFile.toString())
+    OpenPicker{
+        id:modelDialog;objectName:"modelPicker";title:"Choose a multilingual Whisper model";pickerKind:"model";nameFilters:["Whisper model (*.bin *.BIN)","All files (*)"]
+        onAccepted:{studio.rememberPickerFolder(pickerKind,selectedFile.toString());studio.install(selectedFile.toString())}
     }
-    FileDialog{
-        options:FileDialog.DontUseNativeDialog
-        id:audioDialog;title:"Locate the original recording";nameFilters:["Music (*.mp3 *.wav)"]
-        onAccepted:studio.relink(selectedFile.toString())
+    OpenPicker{
+        id:audioDialog;title:"Locate the original recording";pickerKind:"track";nameFilters:["Music (*.mp3 *.MP3 *.wav *.WAV)","All files (*)"]
+        onAccepted:{studio.rememberPickerFolder(pickerKind,selectedFile.toString());studio.relink(selectedFile.toString())}
     }
     FolderDialog{
         options:FolderDialog.DontUseNativeDialog
         id:folderDialog;title:"Choose export folder"
+        onVisibleChanged:if(visible)currentFolder=studio.pickerFolder("export")
         onAccepted:studio.setFolder(selectedFolder.toString())
     }
     Sheet{
@@ -1194,14 +1252,8 @@ ApplicationWindow {
     }
     Timer {
         id:offerUpdate
-        interval:400
-        onTriggered:{
-            if(!root.shortcutAllowed()||studio.playing||openDialog.visible||trackDialog.visible||
-                    subDialog.visible||saveDialog.visible||movieDialog.visible||folderDialog.visible||
-                    audioDialog.visible||modelDialog.visible)interval=2400
-            else{interval=400;updateSheet.open();return}
-            restart()
-        }
+        interval:9000
+        onTriggered:{if(updateIslandOpen.hovered){restart();return}root.updateIslandActive=false}
     }
     Sheet{
         id:updateSheet;objectName:"updateSheet";size:458

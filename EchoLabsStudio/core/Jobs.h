@@ -25,6 +25,7 @@ QString digest(const QString &path,const Job &job={});
 void saveAtomic(const QString &path,const QByteArray &bytes);
 void note(const QString &line);
 void checkSpace(const QString &dir,qint64 bytes);
+QString exportFolderPreference(const QString &movies,const QString &saved);
 QString uniquePath(const QString &dir, const QString &name, const QString &ext);
 struct Result { int code; QByteArray out,err; };
 void startProcess(QProcess &p,const QString &name,const QStringList &args,const Job &job);

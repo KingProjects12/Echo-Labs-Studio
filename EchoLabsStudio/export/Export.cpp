@@ -146,7 +146,7 @@ Movie exportClip(const Project &p,const QString &dir,const Job &job){
     }
     if(!moved){
         // A directory may only support a restricted filename character set.
-        auto safeName=uniquePath(dir,"CodeLyrics","mp4");
+        auto safeName=uniquePath(dir,"Echo Labs Studio","mp4");
         if(!QFile::rename(tmp,safeName))
             throw Error(QString("Could not save the MP4. Choose another folder. Windows error %1.").arg(error));
         out.path=safeName;

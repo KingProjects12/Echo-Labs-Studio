@@ -23,15 +23,32 @@ using namespace cls;
 Studio::Studio(QObject *parent):QObject(parent) {
     auto base=QStandardPaths::writableLocation(QStandardPaths::MoviesLocation);
     if(base.isEmpty())base=QDir::homePath();
-    folder=QSettings().value("exportFolder",base+"/Code Lyrics Studio").toString();
+    QSettings preference;
+    const auto oldFolder=preference.value("exportFolder").toString();
+    const bool migrated=preference.value("exportFolderMigrated095",false).toBool();
+    folder=migrated&&!oldFolder.trimmed().isEmpty()?QDir::cleanPath(QDir::fromNativeSeparators(oldFolder)):
+        exportFolderPreference(base,oldFolder);
+    // Remember the previous explicit value without moving or deleting any files.
+    // Only migrate once; a later explicit choice must survive the next restart.
+    if(!migrated){
+        if(!oldFolder.isEmpty()&&QDir::cleanPath(QDir::fromNativeSeparators(oldFolder))!=folder){
+            preference.setValue("previousExportFolder",oldFolder);
+            preference.setValue("exportFolder",folder);
+        }
+        preference.setValue("exportFolderMigrated095",true);
+    }
+    autoChecks=preference.value("automaticUpdates",true).toBool();
     p.style=Style::from(QSettings().value("style").toMap()).forNewTrack();
     previewVolume=qBound(0,QSettings().value("previewVolume",100).toInt(),100);
     timer.setInterval(12);timer.setTimerType(Qt::PreciseTimer);
     connect(&timer,&QTimer::timeout,this,&Studio::pulse);announce();
-    if(updatesEnabled()&&!QCoreApplication::arguments().contains("--qa")){
-        updateTimer.setInterval(6*60*60*1000);connect(&updateTimer,&QTimer::timeout,this,[this]{startUpdateCheck(false);});updateTimer.start();
-        QTimer::singleShot(2500,this,[this]{startUpdateCheck(false);});
-    }
+    updateTimer.setInterval(6*60*60*1000);
+    firstUpdateTimer.setSingleShot(true);firstUpdateTimer.setInterval(20000);
+    connect(&updateTimer,&QTimer::timeout,this,[this]{startUpdateCheck(false);});
+    connect(&firstUpdateTimer,&QTimer::timeout,this,[this]{
+        if(autoChecks&&updatesEnabled()){startUpdateCheck(false);updateTimer.start();}
+    });
+    scheduleAutomaticChecks();
 }
 Studio::~Studio(){
     stopAudio();job.cancel();if(worker.joinable())worker.join();
@@ -65,6 +82,27 @@ QString Studio::local(QString value)const {
     if(value.startsWith("file:",Qt::CaseInsensitive))return QUrl(value).toLocalFile();
     if(value.contains("://"))return {};
     return QDir::fromNativeSeparators(value);
+}
+QUrl Studio::pickerFolder(QString kind)const {
+    static const QStringList kinds{"project","track","model","subtitles","movie","export"};
+    if(!kinds.contains(kind))return {};
+    const auto saved=QSettings().value("picker/"+kind).toString();
+    if(QFileInfo(saved).isDir())return QUrl::fromLocalFile(saved);
+    if(kind=="export"&&QFileInfo(folder).isDir())return QUrl::fromLocalFile(folder);
+    auto location=(kind=="movie"||kind=="export")?QStandardPaths::MoviesLocation:
+        kind=="project"?QStandardPaths::DocumentsLocation:QStandardPaths::DownloadLocation;
+    auto path=QStandardPaths::writableLocation(location);
+    if(!QFileInfo(path).isDir())path=QDir::homePath();
+    return QUrl::fromLocalFile(path);
+}
+void Studio::rememberPickerFolder(QString kind,QString file) {
+    static const QStringList kinds{"project","track","model","subtitles","movie","export"};
+    if(!kinds.contains(kind))return;
+    const auto selected=local(file);
+    if(selected.isEmpty()||selected.startsWith("//"))return;
+    const QFileInfo info(selected);
+    const auto path=info.isDir()?info.absoluteFilePath():info.absolutePath();
+    if(QFileInfo(path).isDir())QSettings().setValue("picker/"+kind,path);
 }
 void Studio::problem(const QString &text){Q_EMIT message(text,true);}
 void Studio::announce(bool dirty){
@@ -123,6 +161,8 @@ void Studio::cancel(){
 void Studio::opened(Project next,QString file){
     stopAudio();at=0;soundInfo("System audio output");p=std::move(next);projectFile=file;changedSinceSave=false;
     lastOutput.clear();needsProject.clear();
+    if(file.isEmpty())rememberPickerFolder("track",p.path);
+    else rememberPickerFolder("project",file);
     // Keep the overview fixed in source time, even when dragging a boundary.
     trackLevels.clear();
     constexpr int bins=1500;
@@ -164,14 +204,14 @@ bool Studio::save(QString url){
     if(!url.isEmpty()&&filename.endsWith(".clsproj",Qt::CaseInsensitive))filename.chop(8);
     if(!isProjectFile(filename))filename+=".studio";
     try{
-        saveProject(p,filename);projectFile=filename;changedSinceSave=false;
+        saveProject(p,filename);projectFile=filename;changedSinceSave=false;rememberPickerFolder("project",filename);
         announce();Q_EMIT message("Project saved",false);return true;
     }catch(const Error &e){problem(QString::fromUtf8(e.what()));return false;}
 }
 void Studio::setFolder(QString url){
     auto dest=local(url);
     if(dest.isEmpty()||dest.startsWith("//")||!QFileInfo(dest).isDir()){problem("Choose a local folder.");return;}
-    folder=dest;QSettings().setValue("exportFolder",folder);announce();
+    folder=dest;QSettings().setValue("exportFolder",folder);rememberPickerFolder("export",folder);announce();
 }
 void Studio::setTag(QString name,QString artist){
     if(!p.audio||inTask)return;
@@ -381,11 +421,23 @@ void Studio::install(QString url){
     });
 }
 bool Studio::updatesEnabled()const {return ReleaseSource::compiled().enabled();}
+QString Studio::updateSource()const {
+    const auto source=ReleaseSource::compiled();
+    return source.enabled()?QString("https://github.com/")+source.repository+"/releases":QString{};
+}
+void Studio::scheduleAutomaticChecks(){
+    updateTimer.stop();firstUpdateTimer.stop();
+    if(autoChecks&&updatesEnabled()&&!QCoreApplication::arguments().contains("--qa"))firstUpdateTimer.start();
+}
+void Studio::setAutomaticUpdates(bool enable){
+    if(autoChecks==enable)return;
+    autoChecks=enable;QSettings().setValue("automaticUpdates",enable);scheduleAutomaticChecks();Q_EMIT updatesChanged();
+}
 void Studio::checkUpdates(){startUpdateCheck(true);}
 void Studio::startUpdateCheck(bool interactive){
     const auto source=ReleaseSource::compiled();
-    if(!source.enabled()||checking||inTask)return;
-    pendingUpdate={};checking=true;Q_EMIT updatesChanged();
+    if(!source.enabled()||checking||(interactive&&inTask)||(!interactive&&!autoChecks))return;
+    pendingUpdate={};checking=true;updateState="Checking GitHub Releases…";Q_EMIT updatesChanged();
     // Query metadata only. Download/install always requires explicit user action.
     auto network=new QNetworkAccessManager(this);
     QNetworkRequest request(source.latest());
@@ -401,16 +453,25 @@ void Studio::startUpdateCheck(bool interactive){
         if(reply->bytesAvailable()>releaseBodyLimit)reply->abort();
     });
     connect(reply,&QNetworkReply::finished,this,[this,source,reply,network,interactive]{
-        checking=false;Q_EMIT updatesChanged();network->deleteLater();
-        if(reply->error()!=QNetworkReply::NoError||reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()!=200){
-            if(interactive)problem("Could not check GitHub Releases. Check your connection and try again.");return;
+        checking=false;network->deleteLater();
+        int http=reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if(http==200&&reply->error()!=QNetworkReply::NoError)http=0;
+        const auto result=parseRelease(source,QCoreApplication::applicationVersion(),reply->readAll(),http);
+        switch(result.status){
+        case ReleaseInfo::Available:
+            pendingUpdate=result;updateState="New version available: "+result.version;break;
+        case ReleaseInfo::Current:
+            updateState="You have the latest version.";break;
+        case ReleaseInfo::NoRelease:
+            updateState="No public release is available yet.";break;
+        case ReleaseInfo::NetworkError:
+            updateState="Could not check GitHub Releases. Check your connection and try again.";break;
+        default:
+            updateState="Release information or Windows x64 package is not compatible.";break;
         }
-        const auto result=parseRelease(source,QCoreApplication::applicationVersion(),reply->readAll());
-        if(result.status==ReleaseInfo::Available){
-            pendingUpdate=result;Q_EMIT updateAvailable(result.version);
-        }else if(result.status==ReleaseInfo::Current){
-            if(interactive)Q_EMIT message("You have the latest version.",false);
-        }else if(interactive)problem("This release has no compatible Windows x64 archive. Check again later.");
+        Q_EMIT updatesChanged();
+        if(result.status==ReleaseInfo::Available)Q_EMIT updateAvailable(result.version);
+        else if(interactive)Q_EMIT message(updateState,result.status==ReleaseInfo::NetworkError||result.status==ReleaseInfo::Invalid);
     });
 }
 void Studio::openUpdate(){

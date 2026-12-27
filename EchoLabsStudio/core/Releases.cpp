@@ -26,8 +26,13 @@ static QVersionNumber version(const QString &id){
     static const QRegularExpression semver(R"(\A(?:0|[1-9]\d{0,5})(?:\.(?:0|[1-9]\d{0,5})){2}\z)");
     return semver.match(id).hasMatch()?QVersionNumber::fromString(id):QVersionNumber{};
 }
-ReleaseInfo parseRelease(const ReleaseSource &source,const QString &installed,const QByteArray &response){
+ReleaseInfo parseRelease(const ReleaseSource &source,const QString &installed,const QByteArray &response,int httpStatus){
     if(!source.enabled())return {ReleaseInfo::Disabled,{},{}};
+    // GitHub's /releases/latest returns 404 before the first public release.
+    // Do not mistake unrelated HTTP or transport failures for an up-to-date app.
+    if(httpStatus==404&&response.size()<=releaseBodyLimit&&QJsonDocument::fromJson(response).object().value("message").toString()=="Not Found")
+        return {ReleaseInfo::NoRelease,{},{}};
+    if(httpStatus!=200)return {ReleaseInfo::NetworkError,{},{}};
     if(response.isEmpty()||response.size()>releaseBodyLimit)return {};
     const auto doc=QJsonDocument::fromJson(response);
     const auto data=doc.object();
